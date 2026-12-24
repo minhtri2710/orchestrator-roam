@@ -1,0 +1,121 @@
+// The tools, the sections and goal mode with an agent on the fake model.
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import {
+	TEST_MODEL_PROVIDER,
+	type TestHarness,
+	type TestServer,
+	testHarness,
+	testServer,
+} from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxToolCall, ROOT_CONVERSATION_ID } from "@earendil-works/pi-roam/v1/worker";
+import { GOAL_MAX_ROUNDS, type Plan } from "../src/plan.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const T = "tools.beowulf__orchestrator__plan__";
+const STEPS = '[{ id: "a", task: "First", verify: ["npm test"] }, { id: "b", task: "Second" }]';
+const WRITE = `await ${T}write({ goal: "G", steps: ${STEPS} })`;
+
+let server: TestServer;
+let h: TestHarness;
+beforeEach(async () => {
+	server = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	h = await testHarness(server, { plugins: [ROOT] }, context);
+});
+afterEach(async () => {
+	await h?.close(context);
+	await server?.close(context);
+});
+
+const call = (code: string) => fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" });
+
+/** Runs `code` as the agent's script and gives its value. */
+async function script<R>(code: string): Promise<R> {
+	h.respond([call(`return { value: ${code} };`), fauxAssistantMessage("ok")]);
+	await h.ask("go", context);
+	const { text, isError } = h.results().at(-1)!;
+	assert.equal(isError, false, text);
+	return JSON.parse(text.slice(text.indexOf("{"))).value;
+}
+const read = async () => (await script<{ plan: Plan | null }>(`await ${T}read({})`)).plan;
+
+it("runs a plan at once by default, step by step with proof, across a worker restart", async () => {
+	assert.equal(await read(), null);
+	const written = await script<{ phase: string; next: string }>(WRITE);
+	assert.equal(written.phase, "execute");
+	assert.match(written.next, /Do step "a" yourself/);
+	assert.match(h.sections().get("plan_mode") ?? "", /Do step "a"/);
+	await script(`await ${T}done({ step: "a", proof: "npm test: exit 0" })`);
+	await h.restart(context);
+	const plan = (await read())!;
+	assert.deepEqual(
+		plan.steps.map(({ status, proof }) => [status, proof]),
+		[
+			["done", "npm test: exit 0"],
+			["running", undefined],
+		],
+	);
+	assert.equal((await script<{ phase: string }>(`await ${T}done({ step: "b", proof: "seen" })`)).phase, "complete");
+	assert.equal((await read())!.on, false);
+	assert.deepEqual(h.errors, []);
+});
+
+it("sends a goal on until it is marked complete", async () => {
+	const seen: string[] = [];
+	const say =
+		(text: string) =>
+		({ messages }: { messages: readonly unknown[] }) => {
+			seen.push(JSON.stringify(messages.at(-1)));
+			return fauxAssistantMessage(text);
+		};
+	h.respond([
+		call(`return await ${T}goal({ task: "ship it" })`),
+		say("Half done."),
+		say("Still going."),
+		say("All proven.\nGOAL_COMPLETE"),
+		say("never asked"),
+	] as never);
+	await h.ask("/goal ship it", context);
+	assert.equal(seen.length, 3);
+	assert.match(seen[1]!, /\[goal audit 1\/20\].*ship it/);
+	assert.match(seen[2]!, /\[goal audit 2\/20\]/);
+	assert.equal((await read())!.until, null);
+});
+
+it("waits on GOAL_BLOCKED, and stops after the last audit", async () => {
+	h.respond([call(`return await ${T}goal({ task: "ship it" })`), fauxAssistantMessage("Need a key.\nGOAL_BLOCKED")]);
+	await h.ask("/goal ship it", context);
+	let asked = 0;
+	h.respond(
+		Array.from({ length: GOAL_MAX_ROUNDS + 5 }, () => () => {
+			asked++;
+			return fauxAssistantMessage("Not yet.");
+		}),
+	);
+	await h.ask("Here is the key", context);
+	assert.equal(asked, GOAL_MAX_ROUNDS + 1);
+	assert.equal((await read())!.until, null);
+});
+
+it("ends the goal when a person stops the run", async () => {
+	const started = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	h.respond([
+		call(`return await ${T}goal({ task: "ship it" })`),
+		async () => {
+			started.resolve();
+			await release.promise;
+			return fauxAssistantMessage("Not yet.");
+		},
+	]);
+	const asked = h.ask("/goal ship it", context);
+	await started.promise;
+	const { durable } = await h.harness(context);
+	const stopped = (await durable.conversation(ROOT_CONVERSATION_ID, context))!.abort(context);
+	release.resolve();
+	await stopped;
+	await asked;
+	assert.equal((await read())!.until, null);
+});

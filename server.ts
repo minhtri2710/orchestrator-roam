@@ -1,0 +1,111 @@
+import { callerKeyOf, defineFacet, invalid } from "@earendil-works/pi-roam/v1";
+import { Gives, ServerRuntime, thingServer, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
+import { FIRST_SETTINGS, PlanKind, PlanState, Settings, SettingsKind } from "./contract.ts";
+import { orchestratorPlugin } from "./plugin.ts";
+import {
+	approvePlan,
+	clearNotes,
+	completeStep,
+	dropPlan,
+	finishPlan,
+	NO_PLAN,
+	noteStep,
+	type Plan,
+	setMode,
+	unapprovePlan,
+	writePlan,
+} from "./src/plan.ts";
+import { nextFor, notesMessage } from "./src/prompts.ts";
+import { sessionSend } from "./src/send.ts";
+
+const PlanValue = orchestratorPlugin.thingValue(PlanKind, "state", { version: 1, schema: PlanState, empty: NO_PLAN });
+const SettingsValue = orchestratorPlugin.thingValue(SettingsKind, "choices", {
+	version: 1,
+	schema: Settings,
+	empty: FIRST_SETTINGS,
+});
+
+export default defineFacet((host) => {
+	thingServer(host, PlanKind, {
+		values: [PlanValue],
+		implement: ({ thing, workspace, caller, self }) => {
+			const stored = PlanValue.at(self, thing);
+			const given = self.get(Gives, { workspace, callerKey: callerKeyOf(caller) }).answers;
+			const place = self.get(WorkspaceKindOf, { workspace }).kind;
+			const runtime = self.registry(ServerRuntime);
+			const change = async (move: (plan: Plan) => Plan, ctx: Parameters<typeof stored.update>[1]) => {
+				let next = NO_PLAN;
+				await stored.update((plan) => {
+					try {
+						// A plain copy: the moves share parts of the plan, which a live draft may not outlive.
+						next = move(JSON.parse(JSON.stringify(plan)) as Plan);
+					} catch (error) {
+						throw invalid("args", `orchestrator: ${(error as Error).message}`);
+					}
+					return next;
+				}, ctx);
+				return next;
+			};
+			const sender = (ctx: Parameters<typeof stored.update>[1]) =>
+				sessionSend({ host: runtime.value.host, workspace, thing, given, place }, ctx);
+			return {
+				plan: () => stored.value,
+				write: (next, ctx) => change((plan) => writePlan(plan, next), ctx),
+				done: ({ step, proof }, ctx) => change((plan) => completeStep(plan, step, proof), ctx),
+				replan: ({ reason }, ctx) => change((plan) => dropPlan(plan, reason), ctx),
+				finish: ({ proof }, ctx) => change((plan) => finishPlan(plan, proof), ctx),
+				setGoal: ({ task, rounds }, ctx) =>
+					change((plan) => ({ ...plan, until: task === null ? null : { task, rounds } }), ctx),
+				setMode: async ({ on }, ctx) => {
+					await change((plan) => setMode(plan, on), ctx);
+					return null;
+				},
+				note: async ({ step, text }, ctx) => {
+					await change((plan) => noteStep(plan, step, text.trim()), ctx);
+					return null;
+				},
+				sendNotes: async ({ rev }, ctx) => {
+					const send = await sender(ctx);
+					const plan = await change((now) => {
+						if (now.rev !== rev) throw new Error("The plan changed since you read it");
+						return now;
+					}, ctx);
+					const text = notesMessage(plan);
+					if (text === undefined) return null;
+					await send(text);
+					await change((now) => clearNotes(now, plan), ctx);
+					return null;
+				},
+				approve: async ({ rev }, ctx) => {
+					const send = await sender(ctx);
+					const plan = await change((now) => approvePlan(now, rev), ctx);
+					try {
+						await send(`[plan approved] ${nextFor(plan)}`);
+					} catch (error) {
+						// The agent heard nothing, so the button must stay.
+						await change((now) => unapprovePlan(now, rev), ctx);
+						throw error;
+					}
+					return null;
+				},
+				stopGoal: async (_args, ctx) => {
+					await change((plan) => ({ ...plan, until: null }), ctx);
+					return null;
+				},
+			};
+		},
+		// Made by a person, it turns plan mode on; the agent's goal tool makes one with it off.
+		making: ({ thing, input }, ctx) =>
+			PlanValue.start(thing, { ...NO_PLAN, on: input.on ?? true }, ctx).then(() => {}),
+	});
+	thingServer(host, SettingsKind, {
+		values: [SettingsValue],
+		implement: ({ thing, self }) => {
+			const stored = SettingsValue.at(self, thing);
+			return {
+				settings: () => stored.value,
+				set: (next, ctx) => stored.update((now) => ({ ...now, ...next }), ctx),
+			};
+		},
+	});
+});

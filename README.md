@@ -1,0 +1,51 @@
+# Orchestrator
+
+The agent writes a plan before it changes anything: steps, where to look, and the check that proves each one. You see
+the plan live beside the conversation, comment on any step, or approve it. It then works through the steps in order and
+records proof for each.
+
+A Pi Roam version of [pi-orchestrator](https://github.com/minhtri2710/pi-orchestrator).
+
+## Use it
+
+- **Start a plan.** Ask for one, or pick `/plan` in the composer. To turn plan mode on first, add a Plan to the session
+  with + New, or use its switch.
+- **Comment.** Add notes to steps in the plan, then Send notes. The agent gets them as your message.
+- **Approve.** By default a plan runs as soon as it is written. To approve each one, open Settings, Orchestrator, and
+  turn off "Run plans without approval".
+- **Another model.** In the same settings, choose the model that runs plans. A subagent on it does the work and your
+  session's agent reviews the result.
+- **Keep going.** Pick `/goal`: when the agent stops without proof that everything is done, it is sent on, up to 20
+  times. Stop, or the plan's own Stop button, ends it.
+- **Agree first.** Pick `/grill-me`: the agent reads the code, then asks you one question at a time.
+
+Plans, notes and goals are kept through a restart.
+
+## Limits
+
+- While plan mode is on and no plan runs, the edit and write tools are blocked. Shell commands are not, so this is a way
+  of working, not a lock.
+- 1 to 30 steps in a plan; one plan at a time in a session.
+- `/plan`, `/goal` and `/grill-me` write a request into your message for you to finish. The agent acts on it; they are
+  not commands Pi runs itself.
+- The agent starts the subagent when its plan tells it to.
+
+## Different from pi-orchestrator
+
+- Edits by subagents are blocked too until a plan runs. Starting subagents is never blocked.
+- An approved plan stays approved after a restart, also with approval turned on.
+- Left out: difficulty levels and switching models after an error, a model or tools chosen per plan, plan mode on in
+  every new session, the run log, and the diff in the plan (Pi Roam has a Changes pane).
+
+## Develop
+
+```sh
+npm install --ignore-scripts
+# types and tests come from Pi Roam's own package: link the one your Pi runs, and the packages its pages use
+R="<pi-roam package folder>"
+ln -sfn "$R" node_modules/@earendil-works/pi-roam
+ln -sfn "$R/node_modules/@earendil-works/elanor-react" node_modules/@earendil-works/elanor-react
+ln -sfn "$R/node_modules/react" node_modules/react
+ln -sfn "$R/node_modules/@types/react" node_modules/@types/react
+npm run check && npm test
+```
