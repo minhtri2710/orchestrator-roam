@@ -4,8 +4,8 @@
 
 - The server itself reads **Run plans without approval** and the model that runs plans. It had relied on the session's
   worker for that.
-- An approval is taken back when the agent didn't hear of it, also when the page is closed meanwhile: the button stays,
-  and plan mode is as it was.
+- Closing the page while an approval is on its way no longer decides anything: it is taken back, with plan mode as it
+  was, only when the agent could not be told.
 - A goal you stop just as the agent is sent on stays stopped.
 - Goal mode goes on when you turn plan mode off while a plan waits for approval.
 - A goal marked complete in a separate part of the answer ends, instead of being audited again.

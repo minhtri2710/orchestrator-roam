@@ -111,7 +111,7 @@ export default defineFacet((host) => {
 					try {
 						await send(`[plan approved] ${nextFor(plan)}`);
 					} catch (error) {
-						// The agent heard nothing, so the button must stay, also for a person who left meanwhile.
+						// The agent heard nothing, so the button must stay.
 						await runtime.value.host.root(
 							(root) => change((now) => unapprovePlan(now, rev, on), root),
 							BACKGROUND_CONTEXT,

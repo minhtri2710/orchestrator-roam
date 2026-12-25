@@ -1,9 +1,11 @@
 // A person's approval or notes, delivered to the main agent of the plan's session as that person's message.
 import {
+	BACKGROUND_CONTEXT,
 	type Ctx,
 	forbidden,
 	type Host,
 	invalid,
+	isChordError,
 	type KindName,
 	type PiRoamPrincipal,
 	sessionOf,
@@ -39,18 +41,27 @@ export async function sessionSend({ host, workspace, thing, given, place }: Targ
 		throw forbidden("orchestrator: you may not send to this session's agent", {
 			message: messages.message("mayNotSend"),
 		});
-	return (text: string) =>
-		host.root(
-			async (root) =>
-				(await root.get(SessionControl, { session })).send(
-					{
-						text,
-						author: { kind: "person", person: principal.person, name: principal.name },
-						requestId: uuidv7(),
-						whenBusy: "followUp",
-					},
-					root,
-				),
-			ctx,
-		);
+	return async (text: string) => {
+		const requestId = uuidv7();
+		// Not on the caller's context: one who leaves meanwhile can't tell whether it was heard.
+		const sent = () =>
+			host.root(
+				async (root) =>
+					(await root.get(SessionControl, { session })).send(
+						{
+							text,
+							author: { kind: "person", person: principal.person, name: principal.name },
+							requestId,
+							whenBusy: "followUp",
+						},
+						root,
+					),
+				BACKGROUND_CONTEXT,
+			);
+		return sent().catch((error) => {
+			// Nor does a link that dropped tell. Sent again, a message that was heard is dropped as a repeat.
+			if (isChordError(error) && error.code === "unavailable") return sent();
+			throw error;
+		});
+	};
 }

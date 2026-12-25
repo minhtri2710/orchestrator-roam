@@ -9,6 +9,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	type AnyKind,
+	ChordError,
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	idOf,
@@ -24,7 +25,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	callAnswer,
 	ids,
@@ -165,23 +166,84 @@ it("waits for approval, takes notes, survives a restart, then runs", async () =>
 	await answered(session, "Finished.");
 });
 
-it("takes an approval back that the agent never heard of, with plan mode as it was, also when the person left", async () => {
-	const session = await working([script(`return await ${WRITE}`), "Planned.", "Approved."], false);
+/** Sends to the session's agent go through `by`, which gets the real send. */
+function sendsThrough(by: (send: () => Promise<unknown>) => Promise<unknown>): void {
+	const host = t.host as { root: (act: (ctx: Ctx<PiRoamPrincipal>) => unknown, ...rest: unknown[]) => unknown };
+	const run = host.root.bind(host);
+	host.root = (act, ...rest) =>
+		run(
+			(ctx) => {
+				const get = ctx.get.bind(ctx) as (...args: unknown[]) => Promise<unknown>;
+				const instead = async (contract: { name?: string }, ...args: unknown[]) => {
+					const got = await get(contract, ...args);
+					if (contract.name !== SessionControl.name) return got;
+					const control = got as { send: (...args: unknown[]) => Promise<unknown> };
+					return { send: (...args: unknown[]) => by(() => control.send(...args)) };
+				};
+				return act(Object.assign(ctx, { get: instead }));
+			},
+			...rest,
+		);
+}
+
+const APPROVED = "[plan approved]";
+
+it("keeps an approval the agent heard when the person leaves before the answer", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard."], false);
 	await answered(session, "Planned.");
-	await as(async (ctx) => (await steering(session, ctx)).setMode({ on: false }, ctx));
-	// Its worker starts anew, so the person is gone before the agent is told.
-	t = await t.restart(context);
+	const [told, left] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	sendsThrough(async (send) => {
+		await send();
+		told.resolve();
+		await left.promise;
+	});
 	await as(async (ctx) => {
 		const steer = await steering(session, ctx);
 		const caller = withCancel(ctx);
-		const approving = steer.approve({ rev: 1 }, caller.context);
-		approving.catch(() => {});
-		await until(steer.plan, ({ phase }) => phase === "execute", within("the approval", ctx));
+		const approving = steer.approve({ rev: 1 }, caller.context).catch(() => {});
+		await told.promise;
 		caller.cancel(new Error("left"));
-		await assert.rejects(approving);
+		await approving;
+		// Their leaving reaches the server first, then the answer.
+		await new Promise((done) => setTimeout(done, 200));
+		left.resolve();
+		await new Promise((done) => setTimeout(done, 200));
 	});
-	const plan = await planWhen(session, "it taken back", ({ phase }) => phase === "plan");
-	assert.deepEqual([plan.on, plan.steps[0]?.status], [false, "pending"]);
+	assert.equal((await answered(session, "Heard.")).split(APPROVED).length, 2);
+	assert.equal((await planWhen(session, "the plan", () => true)).phase, "execute");
+});
+
+it("keeps an approval whose answer was lost with the worker's link, and tells it once", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard.", "Twice."], false);
+	await answered(session, "Planned.");
+	let sends = 0;
+	sendsThrough(async (send) => {
+		await send();
+		if (++sends === 1) throw new ChordError({ code: "unavailable", reason: "busy", message: "The link dropped" });
+	});
+	await as(async (ctx) => (await steering(session, ctx)).approve({ rev: 1 }, ctx));
+	assert.equal((await answered(session, "Heard.")).split(APPROVED).length, 2);
+	assert.deepEqual([(await planWhen(session, "the plan", () => true)).phase, sends], ["execute", 2]);
+});
+
+it("takes back an approval that could not be sent, with plan mode as it was, and tells the next one", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard."], false);
+	await answered(session, "Planned.");
+	let ended = true;
+	sendsThrough(async (send) => {
+		if (ended) throw new Error("The session's work ended");
+		await send();
+	});
+	await as(async (ctx) => {
+		const steer = await steering(session, ctx);
+		await steer.setMode({ on: false }, ctx);
+		await assert.rejects(steer.approve({ rev: 1 }, ctx));
+		const { on, phase, steps } = steer.plan.value;
+		assert.deepEqual([on, phase, steps[0]?.status], [false, "plan", "pending"]);
+		ended = false;
+		await steer.approve({ rev: 1 }, ctx);
+	});
+	assert.ok((await answered(session, "Heard.")).includes(APPROVED));
 });
 
 it("follows the plan within one script: a dropped plan holds edits, the next one lets them through", async () => {
