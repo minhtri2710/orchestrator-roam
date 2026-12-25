@@ -167,3 +167,38 @@ it("reads the goal's mark also when it is a text block of its own", async () => 
 	await h.ask("/goal ship it", context);
 	assert.equal(audited, false);
 });
+
+it("takes no step from the subagent of an earlier plan", async () => {
+	await h.close(context);
+	h = await testHarness(server, { plugins: [ROOT, builtInPlugin("subagents")], settings: "agent thing" }, context);
+	const release = Promise.withResolvers<void>();
+	const main = [
+		call(`${WRITE}; return await tools.pi__subagents__tools__spawn({ name: "plan-1", task: "OLD_TASK" })`),
+		call(`return ${WRITE}`),
+		fauxAssistantMessage("Written anew."),
+	];
+	const old = [
+		call(
+			`const no = (error) => String(error); return [await ${T}done({ step: "a", proof: "old" }).catch(no), await ${T}replan({ reason: "old" }).catch(no)]`,
+		),
+		fauxAssistantMessage("Old report"),
+	];
+	let reported = false;
+	h.respond(
+		Array.from({ length: 8 }, () => async ({ messages }: { messages: readonly { role: string }[] }) => {
+			if (JSON.stringify(messages.find(({ role }) => role === "user")).includes("OLD_TASK")) {
+				await release.promise;
+				return old.shift();
+			}
+			reported ||= JSON.stringify(messages).includes("Old report");
+			return main.shift() ?? fauxAssistantMessage("Heard.");
+		}) as never,
+	);
+	await h.ask("go", context);
+	release.resolve();
+	for (let i = 0; i < 100 && !reported; i++) await new Promise((done) => setTimeout(done, 100));
+	assert.ok(reported);
+	h.respond([]);
+	const plan = (await read())!;
+	assert.deepEqual([plan.rev, plan.phase, plan.steps[0]?.status], [2, "execute", "running"]);
+});

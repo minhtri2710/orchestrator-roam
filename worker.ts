@@ -116,6 +116,14 @@ class Live {
 		return false;
 	}
 
+	/** Refuses the subagent of an earlier plan, whose steps may have the same ids; `nextFor` names it. */
+	notStale(id: ConversationId): void {
+		const now = this.#session.value;
+		const name = now?.known === true ? now.conversations.get(conversationKey(id))?.name : undefined;
+		if (/^plan-\d+$/.test(name ?? "") && name !== `plan-${this.plan?.rev}`)
+			throw new Error("A new plan replaced the one you were given: stop, and report what you did");
+	}
+
 	mainText(id: ConversationId, text: (plan: Plan) => string | undefined): string | undefined {
 		const { plan } = this;
 		return plan && this.isMain(id) ? text(plan) : undefined;
@@ -229,14 +237,20 @@ function planTools(live: Live, { here, given }: SessionObjects) {
 				"Marks the running step done with the proof you saw: commands with exit status, files with lines. The next step starts. Answers `{ phase, next }`.",
 			parameters: obj({ step: StepName, proof: Proof }),
 			structuredOutputSchema: Next,
-			execute: async (step, _api, context) => answer(await live.act((plan, ctx) => plan.done(step, ctx), context)),
+			execute: async (step, api, context) => {
+				live.notStale(api.conversationId);
+				return answer(await live.act((plan, ctx) => plan.done(step, ctx), context));
+			},
 		}),
 		defineTool({
 			name: named("replan"),
 			description: "Drops the running plan because something it relies on is not true. Then a new one is written.",
 			parameters: obj({ reason: Proof }),
 			structuredOutputSchema: Next,
-			execute: async (args, _api, context) => answer(await live.act((plan, ctx) => plan.replan(args, ctx), context)),
+			execute: async (args, api, context) => {
+				live.notStale(api.conversationId);
+				return answer(await live.act((plan, ctx) => plan.replan(args, ctx), context));
+			},
 		}),
 		defineTool({
 			name: named("finish"),
