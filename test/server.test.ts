@@ -69,3 +69,13 @@ it("takes approval and the model from the settings in effect, whatever the worke
 	assert.deepEqual([(await written()).phase, (await written()).executor], ["execute", null]);
 	await k.things.remove({ workspace: place, thing: settings }, context);
 });
+
+it("sends no goal on that ended meanwhile", async () => {
+	const plan = await k.thingIn(place, "Goal");
+	await asAgents(plan, (work, ctx) => work.setGoal({ task: "ship it", rounds: 0 }, ctx));
+	const on = await asAgents(plan, (work, ctx) => work.setGoal({ task: "ship it", rounds: 1 }, ctx));
+	assert.deepEqual(on.until, { task: "ship it", rounds: 1 });
+	await asAgents(plan, (work, ctx) => work.setGoal({ task: null, rounds: 0 }, ctx));
+	const late = await asAgents(plan, (work, ctx) => work.setGoal({ task: "ship it", rounds: 2 }, ctx));
+	assert.equal(late.until, null);
+});

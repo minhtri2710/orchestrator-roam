@@ -6,6 +6,7 @@
   worker for that.
 - An approval is taken back when the agent didn't hear of it, also when the page is closed meanwhile: the button stays,
   and plan mode is as it was.
+- A goal you stop just as the agent is sent on stays stopped.
 
 ## [0.1.1]
 

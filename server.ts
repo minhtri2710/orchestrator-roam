@@ -75,8 +75,12 @@ export default defineFacet((host) => {
 				done: ({ step, proof }, ctx) => change((plan) => completeStep(plan, step, proof), ctx),
 				replan: ({ reason }, ctx) => change((plan) => dropPlan(plan, reason), ctx),
 				finish: ({ proof }, ctx) => change((plan) => finishPlan(plan, proof), ctx),
+				// A later round goes on with the goal there, and starts none that ended meanwhile.
 				setGoal: ({ task, rounds }, ctx) =>
-					change((plan) => ({ ...plan, until: task === null ? null : { task, rounds } }), ctx),
+					change((plan) => {
+						if (rounds > 0 && plan.until?.task !== task) return plan;
+						return { ...plan, until: task === null ? null : { task, rounds } };
+					}, ctx),
 				setMode: async ({ on }, ctx) => {
 					await change((plan) => setMode(plan, on), ctx);
 					return null;

@@ -166,7 +166,8 @@ function goalLoop(live: Live) {
 				await end(context);
 				return undefined;
 			}
-			await live.act((now, ctx) => now.setGoal({ task, rounds: round }, ctx), context);
+			const { until } = await live.act((now, ctx) => now.setGoal({ task, rounds: round }, ctx), context);
+			if (until?.task !== task) return undefined;
 			return { kind: "continue", continue: goalAudit(task, round) };
 		},
 		onRunEnd: async (run, api, context) => {
