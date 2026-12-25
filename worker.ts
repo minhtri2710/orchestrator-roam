@@ -157,7 +157,8 @@ function goalLoop(live: Live) {
 			if (mark === "blocked") return undefined;
 			// A subagent's report, or a person's approval, starts the next run.
 			const waits =
-				(plan.phase === "plan" && plan.steps.length > 0) || (plan.phase === "execute" && plan.executor !== null);
+				plan.on &&
+				((plan.phase === "plan" && plan.steps.length > 0) || (plan.phase === "execute" && plan.executor !== null));
 			if (mark === undefined && (waits || (await live.subagentWorks(api, context)))) return undefined;
 			const { task, rounds } = plan.until;
 			// The same number when the hook runs again after a restart.

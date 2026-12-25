@@ -224,3 +224,22 @@ it("gives the plan to a subagent on the chosen model, holds the main agent's edi
 	assert.deepEqual([plan.steps[0]?.proof, plan.outcome], ["made", "looked at made.txt"]);
 	assert.ok(existsSync(join(folder, "made.txt")));
 });
+
+it("sends a goal on again once a person turned plan mode off", async () => {
+	const session = await working(
+		[
+			script(`await ${T}goal({ task: "ship it" }); return await ${WRITE}`),
+			"Planned.",
+			"Half done.",
+			"All proven.\nGOAL_COMPLETE",
+		],
+		false,
+	);
+	await answered(session, "Planned.");
+	await as(async (ctx) => {
+		await (await steering(session, ctx)).setMode({ on: false }, ctx);
+		const feed = withTicks(await mainOf(session, ctx), "send")!;
+		await feed.submit({ parts: ["Without a plan."], whenBusy: "steer", requestId: uuidv7() }, ctx);
+	});
+	assert.ok((await answered(session, "All proven.")).includes("[goal audit 1/20]"));
+});
