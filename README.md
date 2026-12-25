@@ -41,6 +41,7 @@ Plans, notes and goals are kept through a restart.
 
 ```sh
 npm install --ignore-scripts
+mkdir -p node_modules/@earendil-works
 # types and tests come from Pi Roam's own package: link the one your Pi runs, and the packages its pages use
 R="<pi-roam package folder>"
 ln -sfn "$R" node_modules/@earendil-works/pi-roam
