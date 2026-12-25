@@ -208,3 +208,9 @@ it("makes one plan for a goal and a plan written at once", async () => {
 	const plan = (await read())!;
 	assert.deepEqual([plan.until?.task, plan.steps.length], ["ship it", 2]);
 });
+
+it("leaves plan mode off when the first plan is refused", async () => {
+	const twice = '[{ id: "a", task: "First" }, { id: "a", task: "Again" }]';
+	await script(`await ${T}write({ goal: "G", steps: ${twice} }).catch(() => 0)`);
+	assert.equal((await read())?.on ?? false, false);
+});

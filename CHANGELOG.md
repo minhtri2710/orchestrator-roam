@@ -11,6 +11,7 @@
 - A goal marked complete in a separate part of the answer ends, instead of being audited again.
 - A subagent still at work on an earlier plan can no longer mark steps of the new one done, or drop it.
 - A goal and a plan that the agent sets at the same moment land in one plan, not two.
+- A first plan that is refused no longer leaves plan mode on, with edits held back.
 
 ## [0.1.1]
 

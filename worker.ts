@@ -193,16 +193,17 @@ const answer = (plan: Plan) => answered({ phase: plan.phase as string, next: nex
 function planTools(live: Live, { here, given }: SessionObjects) {
 	let making: Promise<PlanId> | undefined;
 	/** The session's plan, made when there is none, once for calls at the same time. */
-	const ensured = async (on: boolean, context: Context): Promise<PlanId> => {
+	const ensured = async (context: Context): Promise<PlanId> => {
 		if (live.held !== undefined) return live.held.thing;
-		making ??= made(on, context).finally(() => {
+		making ??= made(context).finally(() => {
 			making = undefined;
 		});
 		return making;
 	};
-	const made = async (on: boolean, context: Context): Promise<PlanId> => {
+	// Off until a plan is written, which turns plan mode on.
+	const made = async (context: Context): Promise<PlanId> => {
 		const thing = await chord(
-			(ctx) => makeAsAgents(here, undefined, PlanKind, { name: "Plan", input: { on } }, ctx),
+			(ctx) => makeAsAgents(here, undefined, PlanKind, { name: "Plan", input: { on: false } }, ctx),
 			context,
 		);
 		await given(PlanKind, thing, context);
@@ -220,7 +221,7 @@ function planTools(live: Live, { here, given }: SessionObjects) {
 			structuredOutputSchema: Next,
 			execute: async (plan, _api, context) => {
 				const { auto, executor } = live.choices;
-				const thing = await ensured(true, context);
+				const thing = await ensured(context);
 				return answer(
 					await chord(async (ctx) => {
 						const written = await (await working(thing, ctx)).write({ ...plan, auto, executor }, ctx);
@@ -276,7 +277,7 @@ function planTools(live: Live, { here, given }: SessionObjects) {
 			parameters: obj({ task: union([GoalTask, nul()]) }),
 			structuredOutputSchema: obj({ goal: union([str(), nul()]) }),
 			execute: async ({ task }, _api, context) => {
-				const thing = await ensured(false, context);
+				const thing = await ensured(context);
 				await chord(async (ctx) => (await working(thing, ctx)).setGoal({ task, rounds: 0 }, ctx), context);
 				return answered({ goal: task });
 			},
