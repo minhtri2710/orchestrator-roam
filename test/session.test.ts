@@ -202,3 +202,9 @@ it("takes no step from the subagent of an earlier plan", async () => {
 	const plan = (await read())!;
 	assert.deepEqual([plan.rev, plan.phase, plan.steps[0]?.status], [2, "execute", "running"]);
 });
+
+it("makes one plan for a goal and a plan written at once", async () => {
+	await script(`await Promise.all([${T}goal({ task: "ship it" }), ${T}write({ goal: "G", steps: ${STEPS} })])`);
+	const plan = (await read())!;
+	assert.deepEqual([plan.until?.task, plan.steps.length], ["ship it", 2]);
+});

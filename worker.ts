@@ -191,9 +191,16 @@ const Next = obj({ phase: str(), next: str() });
 const answer = (plan: Plan) => answered({ phase: plan.phase as string, next: nextFor(plan) });
 
 function planTools(live: Live, { here, given }: SessionObjects) {
-	/** The session's plan, made when there is none. */
+	let making: Promise<PlanId> | undefined;
+	/** The session's plan, made when there is none, once for calls at the same time. */
 	const ensured = async (on: boolean, context: Context): Promise<PlanId> => {
 		if (live.held !== undefined) return live.held.thing;
+		making ??= made(on, context).finally(() => {
+			making = undefined;
+		});
+		return making;
+	};
+	const made = async (on: boolean, context: Context): Promise<PlanId> => {
 		const thing = await chord(
 			(ctx) => makeAsAgents(here, undefined, PlanKind, { name: "Plan", input: { on } }, ctx),
 			context,
