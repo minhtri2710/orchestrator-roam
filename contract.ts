@@ -55,6 +55,7 @@ export const PlanKind = orchestratorPlugin.thing("plan", {
 	make: { atLeast: editor },
 	state: { plan: PlanState },
 	methods: {
+		/** `auto` and `executor` are not read: the server takes them from the settings in effect. */
 		write: method(
 			obj({ goal: PlanGoal, steps: Steps, auto: bool(), executor: union([ModelChoice, nul()]) }),
 			PlanState,

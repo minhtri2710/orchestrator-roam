@@ -1,4 +1,4 @@
-import { callerKeyOf, defineFacet, invalid } from "@earendil-works/pi-roam/v1";
+import { callerKeyOf, defineFacet, idOf, invalid, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { Gives, ServerRuntime, thingServer, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
 import { FIRST_SETTINGS, PlanKind, PlanState, Settings, SettingsKind } from "./contract.ts";
 import { orchestratorPlugin } from "./plugin.ts";
@@ -48,9 +48,21 @@ export default defineFacet((host) => {
 			};
 			const sender = (ctx: Parameters<typeof stored.update>[1]) =>
 				sessionSend({ host: runtime.value.host, workspace, thing, given, place }, ctx);
+			/** The settings in effect here: the nearest not hidden; the first ones without any. */
+			const choices = (ctx: Parameters<typeof stored.update>[1]) =>
+				runtime.value.host.root(async (root) => {
+					const { list } = await root.get(ThingsList, { workspace, kind: SettingsKind.name, from: "" });
+					const row = (await until(list, () => true, root)).rows.findLast(({ hidden }) => !hidden);
+					if (row === undefined) return FIRST_SETTINGS;
+					const settings = await root.get(SettingsKind.contract, { workspace, thing: idOf(SettingsKind, row)! });
+					return withTicks(settings, "read")!.settings.value;
+				}, ctx);
 			return {
 				plan: () => stored.value,
-				write: (next, ctx) => change((plan) => writePlan(plan, next), ctx),
+				write: async ({ goal, steps }, ctx) => {
+					const { auto, executor } = await choices(ctx);
+					return change((plan) => writePlan(plan, { goal, steps, auto, executor }), ctx);
+				},
 				done: ({ step, proof }, ctx) => change((plan) => completeStep(plan, step, proof), ctx),
 				replan: ({ reason }, ctx) => change((plan) => dropPlan(plan, reason), ctx),
 				finish: ({ proof }, ctx) => change((plan) => finishPlan(plan, proof), ctx),
