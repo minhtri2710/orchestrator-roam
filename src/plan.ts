@@ -131,5 +131,7 @@ export function heldBack(plan: Plan, main: boolean): string | undefined {
 	if (plan.phase === "execute" && (plan.executor === null || !main)) return undefined;
 	if (plan.phase === "plan")
 		return "Plan mode is on: files are read-only until a plan runs. Write the change as a plan, or wait for a person to approve the one you wrote.";
+	if (plan.phase === "review")
+		return "The plan is in review: files are read-only. Write a new plan with the corrective steps.";
 	return "A subagent changes the files of this plan. Send it the change, or write a new plan.";
 }

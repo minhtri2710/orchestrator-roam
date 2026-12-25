@@ -88,7 +88,8 @@ it("holds edits back by phase, and for the main agent alone while a subagent run
 	const delegated = written({ auto: true, executor });
 	assert.match(heldBack(delegated, true)!, /subagent/);
 	assert.equal(heldBack(delegated, false), undefined);
-	assert.match(heldBack(completeStep(completeStep(delegated, "a", "1"), "b", "2"), false)!, /subagent/);
+	const reviewed = completeStep(completeStep(delegated, "a", "1"), "b", "2");
+	for (const main of [true, false]) assert.match(heldBack(reviewed, main)!, /in review.*new plan/);
 });
 
 it("sends notes with their steps and clears only the ones sent", () => {
