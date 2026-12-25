@@ -4,6 +4,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import {
+	builtInPlugin,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
@@ -82,6 +83,38 @@ it("sends a goal on until it is marked complete", async () => {
 	assert.match(seen[1]!, /\[goal audit 1\/20\].*ship it/);
 	assert.match(seen[2]!, /\[goal audit 2\/20\]/);
 	assert.equal((await read())!.until, null);
+});
+
+it("waits for a working subagent instead of auditing, and goes on with its report", async () => {
+	await h.close(context);
+	h = await testHarness(server, { plugins: [ROOT, builtInPlugin("subagents")], settings: "agent thing" }, context);
+	const release = Promise.withResolvers<void>();
+	const seen: string[] = [];
+	const main = [
+		call(
+			`await ${T}goal({ task: "ship it" }); return await tools.pi__subagents__tools__spawn({ name: "ann", task: "ANN_TASK" })`,
+		),
+		fauxAssistantMessage("Ann works on it."),
+		fauxAssistantMessage("Ann is done, I am not."),
+		fauxAssistantMessage("All proven.\nGOAL_COMPLETE"),
+	];
+	h.respond(
+		Array.from({ length: 8 }, () => async ({ messages }: { messages: readonly { role: string }[] }) => {
+			if (JSON.stringify(messages.find(({ role }) => role === "user")).includes("ANN_TASK")) {
+				await release.promise;
+				return fauxAssistantMessage("Ann's report");
+			}
+			seen.push(JSON.stringify(messages.at(-1)));
+			return main.shift() ?? fauxAssistantMessage("never asked");
+		}) as never,
+	);
+	await h.ask("/goal ship it", context);
+	assert.equal(seen.length, 2);
+	release.resolve();
+	for (let i = 0; i < 100 && main.length > 0; i++) await new Promise((done) => setTimeout(done, 100));
+	assert.equal(seen.length, 4);
+	assert.match(seen[2]!, /Ann's report/);
+	assert.match(seen[3]!, /\[goal audit 1\/20\]/);
 });
 
 it("waits on GOAL_BLOCKED, and stops after the last audit", async () => {

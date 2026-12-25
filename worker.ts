@@ -12,8 +12,17 @@ import {
 	union,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { type ConversationId, chord, GenerationTask, hook, section, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import {
+	type ConversationId,
+	chord,
+	GenerationTask,
+	type HookApi,
+	hook,
+	LiveDoc,
+	section,
+	ToolTask,
+} from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
@@ -96,6 +105,17 @@ class Live {
 		return now?.known === true && now.main === conversationKey(id);
 	}
 
+	/** Whether a subagent works now: its report starts the main conversation's next run. */
+	async subagentWorks(api: HookApi, context: Context): Promise<boolean> {
+		const now = this.#session.value;
+		if (now?.known !== true) return false;
+		for (const [key, { name, archived }] of now.conversations) {
+			if (name === undefined || archived) continue;
+			if ((await api.snapshot(LiveDoc, conversationId(key), context))?.run !== undefined) return true;
+		}
+		return false;
+	}
+
 	mainText(id: ConversationId, text: (plan: Plan) => string | undefined): string | undefined {
 		const { plan } = this;
 		return plan && this.isMain(id) ? text(plan) : undefined;
@@ -138,7 +158,7 @@ function goalLoop(live: Live) {
 			// A subagent's report, or a person's approval, starts the next run.
 			const waits =
 				(plan.phase === "plan" && plan.steps.length > 0) || (plan.phase === "execute" && plan.executor !== null);
-			if (mark === undefined && waits) return undefined;
+			if (mark === undefined && (waits || (await live.subagentWorks(api, context)))) return undefined;
 			const { task, rounds } = plan.until;
 			// The same number when the hook runs again after a restart.
 			const round = await api.memo(orchestratorPlugin.id("round"), rounds + 1, context);

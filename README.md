@@ -16,7 +16,8 @@ A Pi Roam version of [pi-orchestrator](https://github.com/minhtri2710/pi-orchest
 - **Another model.** In the same settings, choose the model that runs plans. A subagent on it does the work and your
   session's agent reviews the result.
 - **Keep going.** Pick `/goal`: when the agent stops without proof that everything is done, it is sent on, up to 20
-  times. Stop, or the plan's own Stop button, ends it.
+  times. While a subagent works it waits
+  for the report instead. Stop, or the plan's own Stop button, ends it.
 - **Agree first.** Pick `/grill-me`: the agent reads the code, then asks you one question at a time.
 
 Plans, notes and goals are kept through a restart.
