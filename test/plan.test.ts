@@ -42,10 +42,11 @@ it("refuses the approval of a changed, running or empty plan", () => {
 
 it("takes an approval back only before a step is done", () => {
 	const approved = approvePlan(written(), 1);
-	assert.deepEqual(unapprovePlan(approved, 1), written());
+	assert.deepEqual(unapprovePlan(approved, 1, true), written());
+	assert.deepEqual(unapprovePlan(approved, 1, false), { ...written(), on: false });
 	const moved = completeStep(approved, "a", "exit 0");
-	assert.equal(unapprovePlan(moved, 1), moved);
-	assert.equal(unapprovePlan(approved, 2), approved);
+	assert.equal(unapprovePlan(moved, 1, true), moved);
+	assert.equal(unapprovePlan(approved, 2, true), approved);
 });
 
 it("runs steps in order and completes a direct plan with the last one", () => {

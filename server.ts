@@ -1,4 +1,13 @@
-import { callerKeyOf, defineFacet, idOf, invalid, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT,
+	callerKeyOf,
+	defineFacet,
+	idOf,
+	invalid,
+	ThingsList,
+	until,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { Gives, ServerRuntime, thingServer, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
 import { FIRST_SETTINGS, PlanKind, PlanState, Settings, SettingsKind } from "./contract.ts";
 import { orchestratorPlugin } from "./plugin.ts";
@@ -90,12 +99,19 @@ export default defineFacet((host) => {
 				},
 				approve: async ({ rev }, ctx) => {
 					const send = await sender(ctx);
-					const plan = await change((now) => approvePlan(now, rev), ctx);
+					let on = true;
+					const plan = await change((now) => {
+						on = now.on;
+						return approvePlan(now, rev);
+					}, ctx);
 					try {
 						await send(`[plan approved] ${nextFor(plan)}`);
 					} catch (error) {
-						// The agent heard nothing, so the button must stay.
-						await change((now) => unapprovePlan(now, rev), ctx);
+						// The agent heard nothing, so the button must stay, also for a person who left meanwhile.
+						await runtime.value.host.root(
+							(root) => change((now) => unapprovePlan(now, rev, on), root),
+							BACKGROUND_CONTEXT,
+						);
 						throw error;
 					}
 					return null;

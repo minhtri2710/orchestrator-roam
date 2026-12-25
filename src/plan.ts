@@ -72,10 +72,10 @@ export function approvePlan(plan: Plan, rev: number): Plan {
 	return { ...plan, on: true, phase: "execute", steps: startNext(plan.steps) };
 }
 
-/** Takes an approval back, unless the plan has moved on since. */
-export function unapprovePlan(plan: Plan, rev: number): Plan {
+/** Takes an approval back, with plan mode as it was before (`on`), unless the plan has moved on since. */
+export function unapprovePlan(plan: Plan, rev: number, on: boolean): Plan {
 	if (plan.rev !== rev || plan.phase !== "execute" || plan.steps.some(({ status }) => status === "done")) return plan;
-	return { ...plan, phase: "plan", steps: plan.steps.map((step) => ({ ...step, status: "pending" })) };
+	return { ...plan, on, phase: "plan", steps: plan.steps.map((step) => ({ ...step, status: "pending" })) };
 }
 
 export function completeStep(plan: Plan, id: string, proof: string): Plan {

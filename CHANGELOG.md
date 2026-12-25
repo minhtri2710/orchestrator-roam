@@ -4,6 +4,8 @@
 
 - The server itself reads **Run plans without approval** and the model that runs plans. It had relied on the session's
   worker for that.
+- An approval is taken back when the agent didn't hear of it, also when the page is closed meanwhile: the button stays,
+  and plan mode is as it was.
 
 ## [0.1.1]
 

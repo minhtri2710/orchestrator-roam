@@ -19,6 +19,7 @@ import {
 	until,
 	uuidv7,
 	type WorkspaceId,
+	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
@@ -162,6 +163,25 @@ it("waits for approval, takes notes, survives a restart, then runs", async () =>
 	assert.equal(complete.steps[0]?.proof, "made.txt is there");
 	assert.ok(existsSync(join(folder, "made.txt")));
 	await answered(session, "Finished.");
+});
+
+it("takes an approval back that the agent never heard of, with plan mode as it was, also when the person left", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Approved."], false);
+	await answered(session, "Planned.");
+	await as(async (ctx) => (await steering(session, ctx)).setMode({ on: false }, ctx));
+	// Its worker starts anew, so the person is gone before the agent is told.
+	t = await t.restart(context);
+	await as(async (ctx) => {
+		const steer = await steering(session, ctx);
+		const caller = withCancel(ctx);
+		const approving = steer.approve({ rev: 1 }, caller.context);
+		approving.catch(() => {});
+		await until(steer.plan, ({ phase }) => phase === "execute", within("the approval", ctx));
+		caller.cancel(new Error("left"));
+		await assert.rejects(approving);
+	});
+	const plan = await planWhen(session, "it taken back", ({ phase }) => phase === "plan");
+	assert.deepEqual([plan.on, plan.steps[0]?.status], [false, "pending"]);
 });
 
 it("follows the plan within one script: a dropped plan holds edits, the next one lets them through", async () => {
