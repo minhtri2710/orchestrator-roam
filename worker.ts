@@ -152,7 +152,7 @@ function goalLoop(live: Live) {
 		onYield: async (answer, api, context) => {
 			const { plan } = live;
 			if (plan?.until == null || !live.isMain(api.conversationId)) return undefined;
-			const text = answer.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+			const text = answer.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
 			const mark = goalMark(text);
 			if (mark === "blocked") return undefined;
 			// A subagent's report, or a person's approval, starts the next run.

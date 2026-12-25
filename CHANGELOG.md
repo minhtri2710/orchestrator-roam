@@ -8,6 +8,7 @@
   and plan mode is as it was.
 - A goal you stop just as the agent is sent on stays stopped.
 - Goal mode goes on when you turn plan mode off while a plan waits for approval.
+- A goal marked complete in a separate part of the answer ends, instead of being audited again.
 
 ## [0.1.1]
 

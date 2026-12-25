@@ -152,3 +152,18 @@ it("ends the goal when a person stops the run", async () => {
 	await asked;
 	assert.equal((await read())!.until, null);
 });
+
+it("reads the goal's mark also when it is a text block of its own", async () => {
+	const blocks = ["All proven.", "GOAL_COMPLETE"].map((text) => ({ type: "text" as const, text }));
+	let audited = false;
+	h.respond([
+		call(`return await ${T}goal({ task: "ship it" })`),
+		fauxAssistantMessage(blocks),
+		() => {
+			audited = true;
+			return fauxAssistantMessage("Audited.\nGOAL_COMPLETE");
+		},
+	] as never);
+	await h.ask("/goal ship it", context);
+	assert.equal(audited, false);
+});
