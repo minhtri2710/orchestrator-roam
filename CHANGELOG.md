@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- New: a level (easy, medium, hard) can run plans instead of a model. Its model comes from the Utils plugin's levels when
+  a plan is written; without one the session's agent runs the plan. Settings saved by this version can't be read by an
+  older one.
 - The server itself reads **Run plans without approval** and the model that runs plans. It had relied on the session's
   worker for that.
 - Closing the page while an approval is on its way no longer decides anything: it is taken back, with plan mode as it

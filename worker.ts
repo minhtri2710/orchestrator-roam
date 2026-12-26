@@ -47,6 +47,7 @@ import {
 	Steps,
 } from "./contract.ts";
 import { orchestratorPlugin } from "./plugin.ts";
+import { levelModel } from "./src/levels.ts";
 import { GOAL_MAX_ROUNDS, heldBack, type Plan } from "./src/plan.ts";
 import { goalAudit, goalMark, goalSection, nextFor, planSection } from "./src/prompts.ts";
 
@@ -219,8 +220,10 @@ function planTools(live: Live, { here, given }: SessionObjects) {
 				"`replanIf` findings that break the plan. Answers `{ phase, next }`: do what `next` says.",
 			parameters: obj({ goal: PlanGoal, steps: Steps }),
 			structuredOutputSchema: Next,
-			execute: async (plan, _api, context) => {
-				const { auto, executor } = live.choices;
+			execute: async (plan, api, context) => {
+				const { auto, executor: chosen } = live.choices;
+				const executor =
+					chosen !== null && "level" in chosen ? await levelModel(chosen.level, api, context) : chosen;
 				const thing = await ensured(context);
 				return answer(
 					await chord(async (ctx) => {

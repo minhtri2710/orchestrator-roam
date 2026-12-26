@@ -15,6 +15,9 @@ A Pi Roam version of [pi-orchestrator](https://github.com/minhtri2710/pi-orchest
   turn off "Run plans without approval".
 - **Another model.** In the same settings, choose the model that runs plans. A subagent on it does the work and your
   session's agent reviews the result.
+- **A level instead.** Or choose a level there: easy, medium or hard, as set in Beowulf's Utils plugin. Its model is
+  looked up when a plan is written, and that plan keeps it. Without Utils, or when the level has no model the session may
+  use, your session's agent runs the plan itself.
 - **Keep going.** Pick `/goal`: when the agent stops without proof that everything is done, it is sent on, up to 20
   times. While a subagent works it waits for the report instead. Stop, or the plan's own Stop button, ends it.
 - **Agree first.** Pick `/grill-me`: the agent reads the code, then asks you one question at a time.
@@ -34,7 +37,7 @@ Plans, notes and goals are kept through a restart.
 
 - Edits by subagents are blocked too until a plan runs. Starting subagents is never blocked.
 - An approved plan stays approved after a restart, also with approval turned on.
-- Left out: difficulty levels and switching models after an error, a model or tools chosen per plan, plan mode on in
+- Left out: levels per step, switching models after an error, a model or tools chosen per plan, plan mode on in
   every new session, the run log, and the diff in the plan (Pi Roam has a Changes pane).
 
 ## Develop

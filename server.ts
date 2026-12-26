@@ -29,9 +29,10 @@ import { sessionSend } from "./src/send.ts";
 
 const PlanValue = orchestratorPlugin.thingValue(PlanKind, "state", { version: 1, schema: PlanState, empty: NO_PLAN });
 const SettingsValue = orchestratorPlugin.thingValue(SettingsKind, "choices", {
-	version: 1,
+	version: 2,
 	schema: Settings,
 	empty: FIRST_SETTINGS,
+	migrate: (old) => old as Settings,
 });
 
 export default defineFacet((host) => {
@@ -68,8 +69,9 @@ export default defineFacet((host) => {
 				}, ctx);
 			return {
 				plan: () => stored.value,
-				write: async ({ goal, steps }, ctx) => {
-					const { auto, executor } = await choices(ctx);
+				write: async ({ goal, steps, executor: ofLevel }, ctx) => {
+					const { auto, executor: chosen } = await choices(ctx);
+					const executor = chosen !== null && "level" in chosen ? ofLevel : chosen;
 					return change((plan) => writePlan(plan, { goal, steps, auto, executor }), ctx);
 				},
 				done: ({ step, proof }, ctx) => change((plan) => completeStep(plan, step, proof), ctx),
@@ -131,6 +133,18 @@ export default defineFacet((host) => {
 			PlanValue.start(thing, { ...NO_PLAN, on: input.on ?? true }, ctx).then(() => {}),
 	});
 	thingServer(host, SettingsKind, {
+		accepts: {
+			1: {
+				// A holder from before levels sees none chosen.
+				state: {
+					settings: ({ auto, executor }) => ({
+						auto,
+						executor: executor !== null && "level" in executor ? null : executor,
+					}),
+				},
+				methods: { set: { args: (old) => old } },
+			},
+		},
 		values: [SettingsValue],
 		implement: ({ thing, self }) => {
 			const stored = SettingsValue.at(self, thing);

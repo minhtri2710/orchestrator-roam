@@ -75,7 +75,8 @@ it("gives a reader the plan without controls", async () => {
 	assert.equal(on.screen.queryAllByRole("button").length, 0);
 });
 
-it("turns auto off in Settings", async () => {
+/** The settings' page of a person who may change them. */
+async function settings() {
 	const on = await componentPage({ as: "admin", builtIns: BUILT_INS });
 	const { team } = on;
 	const thing = await on.make(SettingsKind, { name: "Orchestrator" });
@@ -86,6 +87,27 @@ it("turns auto off in Settings", async () => {
 		) : null;
 	}
 	on.render(<Shown />);
+	return on;
+}
+
+it("has a level run plans, and no level again", async () => {
+	const on = await settings();
+	await on.user.click(await on.screen.findByRole("combobox", { name: /Level/ }));
+	await on.user.click(await on.screen.findByRole("option", { name: "Hard" }));
+	await waitFor(() => assert.equal(calls(on).length, 1));
+	await on.loaded();
+	await on.user.click(await on.screen.findByRole("combobox", { name: /Level/ }));
+	await on.user.click(await on.screen.findByRole("option", { name: "No level" }));
+	await waitFor(() => assert.equal(calls(on).length, 2));
+	assert.deepEqual(calls(on), [
+		["set", { executor: { level: "hard" } }],
+		["set", { executor: null }],
+	]);
+	assert.deepEqual(on.errors, []);
+});
+
+it("turns auto off in Settings", async () => {
+	const on = await settings();
 	await on.user.click(await on.screen.findByRole("switch", { name: /Run plans without approval/ }));
 	await waitFor(() => assert.equal(calls(on).length, 1));
 	assert.deepEqual(calls(on), [["set", { auto: false }]]);

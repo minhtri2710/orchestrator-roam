@@ -12,6 +12,7 @@ import {
 	obj,
 	oneOf,
 	opt,
+	type Static,
 	str,
 	union,
 	viewer,
@@ -55,7 +56,7 @@ export const PlanKind = orchestratorPlugin.thing("plan", {
 	make: { atLeast: editor },
 	state: { plan: PlanState },
 	methods: {
-		/** `auto` and `executor` are not read: the server takes them from the settings in effect. */
+		/** Read only while the settings in effect name a level: `executor`, its model. The server takes the rest from them. */
 		write: method(
 			obj({ goal: PlanGoal, steps: Steps, auto: bool(), executor: union([ModelChoice, nul()]) }),
 			PlanState,
@@ -91,15 +92,25 @@ export const PlanKind = orchestratorPlugin.thing("plan", {
 
 export type PlanId = IdOf<typeof PlanKind>;
 
-export const Settings = obj({ auto: bool(), executor: union([ModelChoice, nul()]) });
-export const FIRST_SETTINGS = { auto: true, executor: null };
+export const Level = oneOf("easy", "medium", "hard");
+export type Level = Static<typeof Level>;
+export const LEVELS: readonly Level[] = ["easy", "medium", "hard"];
 
-export const SettingsKind = orchestratorPlugin.thing("settings", {
+/** What runs plans: a model, the model of a level at the time a plan is written, or the session's agent. */
+const Executor = union([ModelChoice, obj({ level: Level }), nul()]);
+export const SettingsV1 = obj({ auto: bool(), executor: union([ModelChoice, nul()]) });
+export const Settings = obj({ auto: bool(), executor: Executor });
+export type Settings = Static<typeof Settings>;
+export const FIRST_SETTINGS: Settings = { auto: true, executor: null };
+export const levelOf = (executor: Settings["executor"]): Level | undefined =>
+	executor !== null && "level" in executor ? executor.level : undefined;
+
+export const SettingsKindV1 = orchestratorPlugin.thing("settings", {
 	version: 1,
 	override: true,
 	make: { atLeast: admin, for: "people" },
 	seed: { name: "Orchestrator", input: {} },
-	state: { settings: Settings },
+	state: { settings: SettingsV1 },
 	methods: { set: method(obj({ auto: opt(bool()), executor: opt(union([ModelChoice, nul()])) })) },
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: ["settings"], atLeast: viewer },
@@ -107,3 +118,8 @@ export const SettingsKind = orchestratorPlugin.thing("settings", {
 	},
 	input: obj({}),
 });
+
+/** Version 2: `executor` may name a level. */
+export const SettingsKind = SettingsKindV1.evolve((e) =>
+	e.state("settings", Settings).args("set", obj({ auto: opt(bool()), executor: opt(Executor) })),
+);
