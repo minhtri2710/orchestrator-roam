@@ -16,8 +16,8 @@ A Pi Roam version of [pi-orchestrator](https://github.com/minhtri2710/pi-orchest
 - **Another model.** In the same settings, choose the model that runs plans. A subagent on it does the work and your
   session's agent reviews the result.
 - **A level instead.** Or choose a level there: easy, medium or hard, as set in Beowulf's Utils plugin. Its model is
-  looked up when a plan is written, and that plan keeps it. Without Utils, or when the level has no model the session may
-  use, your session's agent runs the plan itself.
+  looked up when a plan is written, and that plan keeps it. Without Utils, when it doesn't answer, or when the level has
+  no model the session may use, your session's agent runs the plan itself, and is told so.
 - **Keep going.** Pick `/goal`: when the agent stops without proof that everything is done, it is sent on, up to 20
   times. While a subagent works it waits for the report instead. Stop, or the plan's own Stop button, ends it.
 - **Agree first.** Pick `/grill-me`: the agent reads the code, then asks you one question at a time.

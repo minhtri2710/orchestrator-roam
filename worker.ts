@@ -47,7 +47,7 @@ import {
 	Steps,
 } from "./contract.ts";
 import { orchestratorPlugin } from "./plugin.ts";
-import { levelModel } from "./src/levels.ts";
+import { levelModel, unused } from "./src/levels.ts";
 import { GOAL_MAX_ROUNDS, heldBack, type Plan } from "./src/plan.ts";
 import { goalAudit, goalMark, goalSection, nextFor, planSection } from "./src/prompts.ts";
 
@@ -189,7 +189,7 @@ function goalLoop(live: Live) {
 
 const named = (verb: string) => agentTool(PlanKind.name, verb);
 const Next = obj({ phase: str(), next: str() });
-const answer = (plan: Plan) => answered({ phase: plan.phase as string, next: nextFor(plan) });
+const answer = (plan: Plan, note = "") => answered({ phase: plan.phase as string, next: note + nextFor(plan) });
 
 function planTools(live: Live, { here, given }: SessionObjects) {
 	let making: Promise<PlanId> | undefined;
@@ -225,12 +225,17 @@ function planTools(live: Live, { here, given }: SessionObjects) {
 				const executor =
 					chosen !== null && "level" in chosen ? await levelModel(chosen.level, api, context) : chosen;
 				const thing = await ensured(context);
+				const note =
+					chosen !== null && "level" in chosen && executor === null
+						? `${unused(chosen.level, "no subagent runs this plan")} `
+						: "";
 				return answer(
 					await chord(async (ctx) => {
 						const written = await (await working(thing, ctx)).write({ ...plan, auto, executor }, ctx);
 						await (await ctx.get(Shows, {})).show({ thing }, ctx);
 						return written;
 					}, context),
+					note,
 				);
 			},
 		}),

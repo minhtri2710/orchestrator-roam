@@ -7,7 +7,7 @@ import { within } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { type Settings, SettingsKind } from "../contract.ts";
 import type { Plan } from "../src/plan.ts";
-import { type LevelsSession, levelsSession } from "./levels-session.ts";
+import { FAULTS, type LevelsSession, levelsSession } from "./levels-session.ts";
 
 const T = "tools.beowulf__orchestrator__plan__";
 const WRITE = `await ${T}write({ goal: "G", steps: [{ id: "a", task: "First" }] })`;
@@ -55,6 +55,25 @@ it("runs a plan on the level's model as it is when the plan is written", async (
 		await script(session, WRITE);
 		assert.deepEqual(await executor(session), ["faux-1", "off"]);
 		assert.deepEqual(session.h.errors, []);
+	} finally {
+		await session.close();
+	}
+});
+
+it("runs a plan by the session's agent when Utils breaks, and says so", async () => {
+	const session = await levelsSession("with Utils");
+	try {
+		await runsPlans(session, { level: "hard" });
+		for (const fault of FAULTS) {
+			await session.levels({ hard: fault });
+			const at = Date.now();
+			const { next } = await script<{ next: string }>(session, WRITE);
+			assert.ok(Date.now() - at < 5_000, fault);
+			assert.match(next, /Level hard gave no model.*Do step "a" yourself/, fault);
+			assert.equal(await executor(session), null);
+		}
+		await session.levels({ hard: "faux-thinking" });
+		assert.doesNotMatch((await script<{ next: string }>(session, WRITE)).next, /gave no model/);
 	} finally {
 		await session.close();
 	}
