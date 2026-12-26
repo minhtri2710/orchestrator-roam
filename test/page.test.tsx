@@ -52,9 +52,12 @@ it("shows the steps live, keeps a note, sends the notes and approves the plan sh
 	await on.user.type(on.screen.getByRole("textbox", { name: "Note on measure" }), "Cold start too");
 	await on.user.click(on.screen.getByRole("button", { name: "Save" }));
 	await on.screen.findByText("Your note: Cold start too");
+	// The note shows before its save is answered; only then does its form close, which moves the buttons below it.
+	await waitFor(() => assert.ok(on.screen.queryByRole("textbox", { name: "Note on measure" }) === null));
 	await on.user.click(await on.screen.findByRole("button", { name: "Send notes" }));
 	await waitFor(() => assert.equal(calls(on).length, 2));
 	assert.deepEqual(calls(on).at(-1), ["sendNotes", { rev: 1 }]);
+	await waitFor(() => assert.ok(on.screen.queryByRole("button", { name: "Send notes" }) === null));
 	await on.loaded();
 	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
 	await waitFor(() => assert.equal(calls(on).length, 3));
@@ -87,6 +90,9 @@ async function settings() {
 		) : null;
 	}
 	on.render(<Shown />);
+	// The Level row still moves while the page loads.
+	await on.screen.findByRole("switch", { name: /Run plans without approval/ });
+	await on.loaded();
 	return on;
 }
 
@@ -95,6 +101,8 @@ it("has a level run plans, and no level again", async () => {
 	await on.user.click(await on.screen.findByRole("combobox", { name: /Level/ }));
 	await on.user.click(await on.screen.findByRole("option", { name: "Hard" }));
 	await waitFor(() => assert.equal(calls(on).length, 1));
+	assert.deepEqual(calls(on), [["set", { executor: { level: "hard" } }]]);
+	await waitFor(() => assert.match(on.screen.getByRole("combobox", { name: /Level/ }).textContent!, /Hard/));
 	await on.loaded();
 	await on.user.click(await on.screen.findByRole("combobox", { name: /Level/ }));
 	await on.user.click(await on.screen.findByRole("option", { name: "No level" }));
