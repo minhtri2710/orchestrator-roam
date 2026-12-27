@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- A done step is one line that opens to its checks and proof, so the running step is near the top. One with a note that
+  is not sent yet stays open.
+- The keyboard goes on where it was: to the plan's state after **Approve and run** or **Send notes**, into a note's form
+  and back to its button.
+- A double press on **Send notes** no longer approves the plan: each button has a place of its own, and for 0.8 seconds
+  after the buttons changed they take no press.
+- On a touch screen the plan's buttons are at least 44 pixels high.
 - New: a level (easy, medium, hard) can run plans instead of a model. Its model comes from the Utils plugin's levels when
   a plan is written; without one the session's agent runs the plan.
 - Going back to an older version: once that meets settings saved by this one, it refuses all Orchestrator settings, new

@@ -41,9 +41,13 @@ async function opened(as: "editor" | "viewer", steps: StepInput[] = STEPS) {
 			<Shown />
 		</div>,
 	);
+	await page.screen.findByText(/^Waiting for approval/);
+	await settled();
 	return { page, session, thing };
 }
 
+/** Longer than the buttons take no press after what they offer changed. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 900));
 const calls = (on: ComponentPage) => on.calls.log.map(({ method, args }) => [method, ...args]);
 
 it("shows the steps live, keeps a note, sends the notes and approves the plan shown", async () => {
@@ -60,11 +64,13 @@ it("shows the steps live, keeps a note, sends the notes and approves the plan sh
 	await on.screen.findByText("Your note: Cold start too");
 	// The note shows before its save is answered; only then does its form close, which moves the buttons below it.
 	await waitFor(() => assert.ok(on.screen.queryByRole("textbox", { name: "Note on measure" }) === null));
+	await settled();
 	await on.user.click(await on.screen.findByRole("button", { name: "Send notes" }));
 	await waitFor(() => assert.equal(calls(on).length, 2));
 	assert.deepEqual(calls(on).at(-1), ["sendNotes", { rev: 1 }]);
 	await waitFor(() => assert.ok(on.screen.queryByRole("button", { name: "Send notes" }) === null));
 	await on.loaded();
+	await settled();
 	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
 	await waitFor(() => assert.equal(calls(on).length, 3));
 	assert.deepEqual(calls(on).at(-1), ["approve", { rev: 1 }]);
@@ -72,9 +78,131 @@ it("shows the steps live, keeps a note, sends the notes and approves the plan sh
 	await on.screen.findByText("Running · 0 of 2 done");
 	await done(session, thing, "measure", "bench: 820 ms");
 	await on.screen.findByText("Running · 1 of 2 done");
+	assert.equal(on.screen.queryByText("Proof: bench: 820 ms"), null);
+	on.screen.getByText("Replan if: the disk is the limit");
+	await settled();
+	await on.user.click(on.screen.getByRole("button", { name: "measure · Done" }));
 	on.screen.getByText("Proof: bench: 820 ms");
+	on.screen.getByText("Check: npm run bench");
 	assert.ok(on.screen.queryByRole("button", { name: "Approve and run" }) === null);
 	assert.deepEqual(on.errors, []);
+});
+
+it("keeps a note being typed when its step gets done, and the step open while it has one", async () => {
+	const { page: on, session, thing } = await opened("editor");
+	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
+	await on.screen.findByText("Running · 0 of 2 done");
+	await on.loaded();
+	await on.user.click(on.screen.getAllByRole("button", { name: "Add note" })[0]!);
+	const box = on.screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Note on measure" });
+	await on.user.type(box, "Cold");
+	await done(session, thing, "measure", "bench: 820 ms");
+	await on.screen.findByText("Running · 1 of 2 done");
+	assert.equal(document.activeElement, box);
+	await on.user.type(box, " start");
+	await on.user.click(on.screen.getByRole("button", { name: "Save" }));
+	await on.screen.findByText("Your note: Cold start");
+});
+
+const GAPS = [0, 60, 120, 250, 350, 500, 700];
+const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Presses the mouse twice where button `name` is, `gap` apart, whatever is there by then. */
+async function twice(on: ComponentPage, name: string, gap: number) {
+	await on.user.mouse.move(await on.screen.findByRole("button", { name }));
+	for (const wait of [gap, 0]) {
+		await on.user.mouse.down();
+		await on.user.mouse.up();
+		await after(wait);
+	}
+}
+
+/** Writes and saves a note on the first step. */
+async function noted(on: ComponentPage) {
+	await on.user.click((await on.screen.findAllByRole("button", { name: "Add note" }))[0]!);
+	await on.user.type(on.screen.getByRole("textbox", { name: "Note on measure" }), "Cold start too");
+	await on.user.click(on.screen.getByRole("button", { name: "Save" }));
+	await on.screen.findByRole("button", { name: "Send notes" });
+	await settled();
+	await on.loaded();
+}
+const left = (on: ComponentPage, name: string) => on.screen.getByRole("button", { name }).getBoundingClientRect().left;
+
+it("does not approve by a double press on Send notes, however far apart, and Approve keeps its place", async () => {
+	const { page: on } = await opened("editor");
+	const sent: string[] = [];
+	for (const gap of GAPS) {
+		await noted(on);
+		const place = left(on, "Approve and run");
+		await twice(on, "Send notes", gap);
+		await waitFor(() => assert.equal(on.screen.queryByRole("button", { name: "Send notes" }), null));
+		assert.equal(left(on, "Approve and run"), place);
+		await settled();
+		await on.loaded();
+		sent.push("note", "sendNotes");
+		assert.deepEqual(
+			calls(on).map(([method]) => method),
+			sent,
+			`${gap}`,
+		);
+	}
+	await on.user.click(on.screen.getByRole("button", { name: "Approve and run" }));
+	await on.screen.findByText("Running · 0 of 2 done");
+});
+
+for (const gap of GAPS)
+	it(`does not send notes by a double press on Approve and run, ${gap} ms apart`, async () => {
+		const { page: on } = await opened("editor");
+		await noted(on);
+		await twice(on, "Approve and run", gap);
+		await on.screen.findByText("Running · 0 of 2 done");
+		await settled();
+		assert.deepEqual(
+			calls(on).map(([method]) => method),
+			["note", "approve"],
+		);
+	});
+
+it("does not open a note's form again by a second Enter on Cancel", async () => {
+	const { page: on } = await opened("editor");
+	await on.user.click((await on.screen.findAllByRole("button", { name: "Add note" }))[0]!);
+	on.screen.getByRole("button", { name: "Cancel" }).focus();
+	await on.user.keyboard("{Enter}");
+	await after(120);
+	await on.user.keyboard("{Enter}");
+	assert.equal(on.screen.queryByRole("textbox", { name: "Note on measure" }), null);
+	assert.equal(document.activeElement?.textContent, "Add note");
+});
+
+it("puts the keyboard on the plan's state once its button is gone", async () => {
+	const { page: on } = await opened("editor");
+	await on.screen.findByText("Waiting for approval · 0 of 2 done");
+	await on.loaded();
+	on.screen.getByRole("button", { name: "Approve and run" }).focus();
+	await on.user.keyboard("{Enter}");
+	await waitFor(() => assert.ok(on.screen.queryByRole("button", { name: "Approve and run" }) === null));
+	assert.equal(document.activeElement?.textContent, "Running · 0 of 2 done");
+});
+
+it("gives a finger 44 pixels, and a mouse the usual size", async () => {
+	const { page: on, session, thing } = await opened("editor");
+	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
+	await done(session, thing, "measure", "bench: 820 ms");
+	await on.screen.findByRole("button", { name: "measure · Done" });
+	await on.loaded();
+	const heights = () =>
+		on.screen
+			.getAllByRole("button")
+			.map((one: HTMLElement): number => Math.round(one.getBoundingClientRect().height));
+	assert.ok(
+		heights().every((height: number) => height < 44),
+		heights().join(),
+	);
+	await on.setViewport({ width: 390, height: 844, phone: true });
+	assert.ok(
+		heights().every((height: number) => height >= 44),
+		heights().join(),
+	);
 });
 
 it("keeps Send notes in place when a note's form closes", async () => {
@@ -86,6 +214,7 @@ it("keeps Send notes in place when a note's form closes", async () => {
 	await on.user.click(on.screen.getByRole("button", { name: "Save" }));
 	await waitFor(() => assert.ok(on.screen.queryByRole("textbox", { name: "Note on measure" }) === null));
 	const top = () => on.screen.getByRole("button", { name: "Send notes" }).getBoundingClientRect().top;
+	await settled();
 	await on.user.click(on.screen.getByRole("button", { name: "Edit note" }));
 	const open = top();
 	await on.user.click(on.screen.getByRole("button", { name: "Cancel" }));
