@@ -16,6 +16,8 @@
   A restart of Pi in that moment can still leave them in the plan: see the README's limits.
 - **Approve and run** sends the notes you had not sent, and clears them only once the agent heard them, also after a restart
   of Pi. They had stayed behind in the plan while it ran.
+- After **Approve and run** the chat says what you approved, as "Approved: Faster start (24 steps).", not the orders for the
+  agent.
 - **Send notes** and **Approve and run** stay in place when a note's form opens or closes.
 - A goal you stop just as the agent is sent on stays stopped.
 - A Stop ends the goal also when Pi closes the session's worker right after it. The next message had started the audits

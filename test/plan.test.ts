@@ -15,7 +15,7 @@ import {
 	unapprovePlan,
 	writePlan,
 } from "../src/plan.ts";
-import { goalMark, nextFor, notesMessage } from "../src/prompts.ts";
+import { approvedText, goalMark, nextFor, notesMessage } from "../src/prompts.ts";
 
 const steps = [
 	{ id: "a", task: "First" },
@@ -109,6 +109,14 @@ it("names the chosen model in the subagent's spawn", () => {
 		nextFor(written({ auto: true, executor })),
 		/pi__subagents__tools__spawn.*"model":\{"provider":"p","model":"m"/,
 	);
+});
+
+it("says a person's approval in plain words, with the plan's goal and size", () => {
+	const [first, ...rest] = approvedText({ ...written({ executor }), goal: `Faster\nstart ${"x".repeat(100)}` }).split(
+		"\n",
+	);
+	assert.equal(first, `Approved: Faster start ${"x".repeat(66)}… (${written().steps.length} steps).`);
+	assert.doesNotMatch(rest.join("\n"), /__|\{/);
 });
 
 it("reads the goal's mark on the last line only", () => {

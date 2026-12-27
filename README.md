@@ -11,8 +11,8 @@ A Pi Roam version of [pi-orchestrator](https://github.com/minhtri2710/pi-orchest
 - **Start a plan.** Ask for one, or pick `/plan` in the composer. To turn plan mode on first, add a Plan to the session
   with + New, or use its switch.
 - **Comment.** Add notes to steps in the plan, then Send notes. The agent gets them as your message.
-- **Approve.** Notes you have not sent go to the agent with the approval. By default a plan runs as soon as it is written. To approve each one, open Settings, Orchestrator, and
-  turn off "Run plans without approval".
+- **Approve.** By default a plan runs as soon as it is written. To approve each one, open Settings, Orchestrator, and
+  turn off "Run plans without approval". Notes you have not sent go to the agent with your approval.
 - **Another model.** In the same settings, choose the model that runs plans. A subagent on it does the work and your
   session's agent reviews the result.
 - **A level instead.** Or choose a level there: easy, medium or hard, as set in Beowulf's Utils plugin. Its model is

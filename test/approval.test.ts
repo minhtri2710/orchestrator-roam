@@ -188,7 +188,7 @@ function sendsThrough(by: (send: () => Promise<unknown>) => Promise<unknown>): v
 		);
 }
 
-const APPROVED = "[plan approved]";
+const APPROVED = "Approved: G (1 step).";
 
 it("keeps an approval the agent heard when the person leaves before the answer", async () => {
 	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard."], false);

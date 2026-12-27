@@ -57,14 +57,20 @@ const notesIn = (plan: Plan) =>
 /** A person's approval as their message to the agent, with the notes they had not sent. */
 export function approvedText(plan: Plan): string {
 	const notes = notesIn(plan);
+	const goal = plan.goal.trim().replace(/\s+/g, " ");
+	const title = goal.length > 80 ? `${goal.slice(0, 79)}…` : goal;
+	const size = plan.steps.length === 1 ? "1 step" : `${plan.steps.length} steps`;
 	const said =
 		notes.length === 0
 			? []
 			: [
-					"My notes on its steps are part of the approval. Follow them, and give them to the subagent if one runs the plan:",
+					"My notes are part of the approval. Follow them, and give them to the subagent if one runs the plan:",
 					...notes,
 				];
-	return [`[plan approved] ${nextFor(plan)}`, ...said].join("\n");
+	// People read it as their own words: how to go on stands in the prompt and in the read tool's answer.
+	return [`Approved: ${title} (${size}).`, "Go on with it now: reading the plan says what comes next.", ...said].join(
+		"\n",
+	);
 }
 
 /** A person's notes as their message to the agent; undefined without notes. */

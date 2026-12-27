@@ -6,6 +6,7 @@ import {
 	defineFacet,
 	nul,
 	obj,
+	opt,
 	type PiRoamPrincipal,
 	reportError,
 	type Self,
@@ -324,11 +325,15 @@ function planTools(live: Live, { here, given }: SessionObjects) {
 		}),
 		defineTool({
 			name: named("read"),
-			description: "Reads the session's plan: goal, steps with their status and proof, phase; null without one.",
+			description:
+				"Reads the session's plan: goal, steps with their status and proof, phase; null without one. Tells the main agent what comes `next`.",
 			parameters: obj({}),
-			structuredOutputSchema: obj({ plan: union([PlanState, nul()]) }),
+			structuredOutputSchema: obj({ plan: union([PlanState, nul()]), next: opt(str()) }),
 			replay: "safe",
-			execute: async () => answered({ plan: live.plan ?? null }),
+			execute: async (_args, api) => {
+				const next = live.mainText(api.conversationId, nextFor);
+				return answered({ plan: live.plan ?? null, ...(next === undefined ? {} : { next }) });
+			},
 		}),
 		defineTool({
 			name: named("done"),
