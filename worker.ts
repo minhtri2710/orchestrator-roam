@@ -54,7 +54,7 @@ import { orchestratorPlugin } from "./plugin.ts";
 import { levelModel, unused } from "./src/levels.ts";
 import { SUBAGENTS } from "./src/names.ts";
 import { GOAL_MAX_ROUNDS, heldBack, type Plan } from "./src/plan.ts";
-import { goalAudit, goalMark, goalSection, nextFor, planSection } from "./src/prompts.ts";
+import { EXECUTOR_TASK, goalAudit, goalMark, goalSection, nextFor, planSection } from "./src/prompts.ts";
 import { GoalDoc, StartedDoc } from "./src/session-docs.ts";
 
 export default defineFacet((host) => {
@@ -135,27 +135,33 @@ class Live {
 		return false;
 	}
 
-	/** Keeps that subagent `name`, started now, works under the plan there now. */
-	async starting(name: string, context: Context): Promise<void> {
+	/** Keeps which plan is there as subagent `name` is started, and whether `task` gives it that plan to carry out. */
+	async starting(name: string, task: unknown, context: Context): Promise<void> {
 		const { plan } = this;
 		const now = this.#session.value;
-		if (plan === undefined || !["plan", "execute"].includes(plan.phase) || plan.steps.length === 0) return;
+		if (plan === undefined) return;
 		if (now?.known !== true) throw new Error("The session's subagents are not loaded: try again.");
 		// The name is taken: this start is refused, or repeated after a restart.
 		for (const one of now.conversations.values()) if (one.name === name && !one.archived) return;
 		await this.#durable.commit(async (tx) => {
-			(await tx.doc(StartedDoc)).plans[name] = plan.rev;
+			const { plans } = await tx.doc(StartedDoc);
+			const runs = typeof task === "string" && task.includes(EXECUTOR_TASK);
+			if (["plan", "execute"].includes(plan.phase) && plan.steps.length > 0) plans[name] = { rev: plan.rev, runs };
+			// An archived one's, whose name this one takes.
+			else delete plans[name];
 		}, context);
 	}
 
-	/** The number of the plan subagent `id` was started under; undefined: under none, or it is no subagent. */
-	async planOf(id: ConversationId, read: DocumentReader, context: Context): Promise<number | undefined> {
+	/** The plan subagent `id` was started under (see `StartedDoc`); undefined: under none, or it is no subagent. */
+	async planOf(id: ConversationId, read: DocumentReader, context: Context) {
 		const now = this.#session.value;
 		const name = now?.known === true ? now.conversations.get(conversationKey(id))?.name : undefined;
 		if (name === undefined) return undefined;
-		// One from before starts were kept is known by the name `nextFor` gives it.
-		const rev = (await read.snapshot(StartedDoc, context))?.plans[name] ?? /^plan-(\d+)$/.exec(name)?.[1];
-		return rev === undefined ? undefined : Number(rev);
+		// The name `nextFor` gives the one that carries a plan out.
+		const rev = /^plan-(\d+)$/.exec(name)?.[1];
+		return rev === undefined
+			? (await read.snapshot(StartedDoc, context))?.plans[name]
+			: { rev: Number(rev), runs: true };
 	}
 
 	get #durable() {
@@ -187,8 +193,8 @@ class Live {
 
 	/** Refuses the subagent of an earlier plan, whose steps may have the same ids. */
 	async notStale(id: ConversationId, read: DocumentReader, context: Context): Promise<void> {
-		const rev = await this.planOf(id, read, context);
-		if (rev !== undefined && rev !== this.plan?.rev) throw new Error(REPLACED);
+		const of = await this.planOf(id, read, context);
+		if (of !== undefined && of.rev !== this.plan?.rev) throw new Error(of.runs ? REPLACED : NOT_YOURS);
 	}
 
 	mainText(id: ConversationId, text: (plan: Plan) => string | undefined): string | undefined {
@@ -205,6 +211,8 @@ class Live {
 }
 
 const REPLACED = "A new plan replaced the one you were given: stop, and report what you did";
+const NOT_YOURS =
+	"You were started under an earlier plan, so you can't mark this one's steps or drop it: report to the main agent";
 
 type Ctx = Parameters<Parameters<typeof chord>[0]>[0];
 const working = (thing: PlanId, ctx: Ctx) => getThingWith(PlanKind, thing, "work", ctx);
@@ -216,13 +224,14 @@ function gate(live: Live) {
 	return hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
 			if (call.name === SPAWN && typeof call.arguments.name === "string") {
-				await live.starting(call.arguments.name, context);
+				await live.starting(call.arguments.name, call.arguments.task, context);
 				return undefined;
 			}
 			if (call.name !== "edit" && call.name !== "write") return undefined;
 			const { plan } = live;
 			if (plan === undefined) return { block: "The session's plan is not loaded: try again." };
-			if (((await live.planOf(api.conversationId, api, context)) ?? plan.rev) < plan.rev) return { block: REPLACED };
+			const of = await live.planOf(api.conversationId, api, context);
+			if (of?.runs && of.rev < plan.rev) return { block: REPLACED };
 			const block = heldBack(plan, live.isMain(api.conversationId));
 			return block === undefined ? undefined : { block };
 		},

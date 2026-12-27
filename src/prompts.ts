@@ -19,7 +19,8 @@ export function nextFor(plan: Plan): string {
 	return `A subagent runs this plan, now at step ${JSON.stringify(running?.id)}. If you have not started it, call ${SUBAGENTS}spawn with ${JSON.stringify({ name: `plan-${plan.rev}`, model: plan.executor, task: EXECUTOR_TASK })}. If it stopped early, send it a message to go on. Do not change files meanwhile; you review once every step is done.`;
 }
 
-const EXECUTOR_TASK = `Run the plan that ${TOOLS}read gives. Do the running step, run its checks, then call ${TOOLS}done with its id and the proof (commands with exit status, files with lines); the next step starts. Repeat until no step is left, then report briefly. If something the plan relies on is not true, call ${TOOLS}replan and stop. Never weaken a test to make a check pass.`;
+/** What the subagent that carries out a plan is told; its start is known by it. */
+export const EXECUTOR_TASK = `Run the plan that ${TOOLS}read gives. Do the running step, run its checks, then call ${TOOLS}done with its id and the proof (commands with exit status, files with lines); the next step starts. Repeat until no step is left, then report briefly. If something the plan relies on is not true, call ${TOOLS}replan and stop. Never weaken a test to make a check pass.`;
 
 export function planSection(plan: Plan): string | undefined {
 	return plan.on ? `Plan mode is on. ${nextFor(plan)}` : undefined;

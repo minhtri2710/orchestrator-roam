@@ -2,8 +2,8 @@
 import { type ConversationId, defineDoc } from "@earendil-works/pi-roam/v1/worker";
 import { orchestratorPlugin } from "../plugin.ts";
 
-/** The number of the plan that was there when each subagent was started, by its name. */
-export const StartedDoc = defineDoc<{ plans: Record<string, number> }>({
+/** The number of the plan there when each subagent was started, by its name; `runs`: it was given it to carry out. */
+export const StartedDoc = defineDoc<{ plans: Record<string, { rev: number; runs: boolean }> }>({
 	kind: orchestratorPlugin.id("started"),
 	version: 1,
 	scope: "session",

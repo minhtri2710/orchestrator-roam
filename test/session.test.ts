@@ -23,6 +23,7 @@ import { fauxAssistantMessage, fauxToolCall, ROOT_CONVERSATION_ID } from "@earen
 import { stopConversation } from "@earendil-works/pi-roam/v1/worker/sessions";
 import { SettingsKind } from "../contract.ts";
 import { GOAL_MAX_ROUNDS, type Plan } from "../src/plan.ts";
+import { EXECUTOR_TASK } from "../src/prompts.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const T = "tools.beowulf__orchestrator__plan__";
@@ -290,13 +291,14 @@ for (const [state, finish] of [
 			const location = { machine, folder: ids.folder(folder) };
 			h = await testHarness(server, { plugins, settings: "agent thing", location }, context);
 			const release = Promise.withResolvers<void>();
-			const names = ["plan-1", "runner", "plan-2", "helper", "plan-9"];
+			// The first three start under the first plan; the runner is given it to carry out, the guide is not.
+			const names = ["plan-1", "runner", "guide", "plan-2", "helper", "plan-9"];
 			const said = new Map<string, string>();
 			const spawn = (name: string) =>
-				`await tools.pi__subagents__tools__spawn({ name: "${name}", task: "TASK ${name}." });`;
+				`await tools.pi__subagents__tools__spawn(${JSON.stringify({ name, task: `${name === "runner" ? EXECUTOR_TASK : ""} TASK ${name}.` })});`;
 			const main = [
 				call(
-					`${WRITE}; ${names.slice(0, 2).map(spawn).join("")} ${WRITE}; ${names.slice(2).map(spawn).join("")} ${finish}`,
+					`${WRITE}; ${names.slice(0, 3).map(spawn).join("")} ${WRITE}; ${names.slice(3).map(spawn).join("")} ${finish}`,
 				),
 			];
 			h.respond(
@@ -317,7 +319,7 @@ for (const [state, finish] of [
 			for (let i = 0; i < 100 && said.size < names.length; i++) await new Promise((done) => setTimeout(done, 50));
 			for (const name of names.slice(0, 2))
 				assert.match(said.get(name) ?? "", /new plan replaced .*stop, and report/);
-			assert.deepEqual((await readdir(folder)).sort(), ["helper.txt", "plan-2.txt", "plan-9.txt"]);
+			assert.deepEqual((await readdir(folder)).sort(), ["guide.txt", "helper.txt", "plan-2.txt", "plan-9.txt"]);
 		} finally {
 			await rm(folder, { recursive: true, force: true });
 		}

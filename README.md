@@ -34,8 +34,9 @@ Plans, notes and goals are kept through a restart.
 - Goal mode does not wait for you when a swarm or a teamwork project waits for your approval: the agent is sent on
   meanwhile.
 - The agent starts the subagent when its plan tells it to.
-- Once a new plan is written, every subagent started under the one before is held back from edits and from marking steps,
-  also a helper that does something else: the agent starts a new one. Shell commands are not held.
+- Once a new plan is written, no subagent started under the one before can mark steps or drop the plan. Edits are held
+  back only for the one that was given the old plan to carry out, known by its name (`plan-1`) or by the task the plan
+  words for it. Started under another name and with other words, it can still edit; helpers always can.
 - When Pi restarts just as notes are sent, they can stay in the plan though the agent got them. **Send notes** then sends
   them again.
 
