@@ -21,6 +21,7 @@
 - A goal and a plan that the agent sets at the same moment land in one plan, not two.
 - A first plan that is refused no longer leaves plan mode on, with edits held back.
 - An edit held back during the review says to write a new plan, not to send the change to a subagent that can't edit.
+- The subagent of a plan that a new one replaced can no longer edit files; it is told to stop and report.
 
 ## [0.1.1]
 

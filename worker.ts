@@ -117,12 +117,18 @@ class Live {
 		return false;
 	}
 
-	/** Refuses the subagent of an earlier plan, whose steps may have the same ids; `nextFor` names it. */
-	notStale(id: ConversationId): void {
+	/** The number of the plan whose subagent `id` is, as `nextFor` names it; undefined: it is another agent. */
+	planOf(id: ConversationId): number | undefined {
 		const now = this.#session.value;
 		const name = now?.known === true ? now.conversations.get(conversationKey(id))?.name : undefined;
-		if (/^plan-\d+$/.test(name ?? "") && name !== `plan-${this.plan?.rev}`)
-			throw new Error("A new plan replaced the one you were given: stop, and report what you did");
+		const rev = /^plan-(\d+)$/.exec(name ?? "")?.[1];
+		return rev === undefined ? undefined : Number(rev);
+	}
+
+	/** Refuses the subagent of an earlier plan, whose steps may have the same ids. */
+	notStale(id: ConversationId): void {
+		const rev = this.planOf(id);
+		if (rev !== undefined && rev !== this.plan?.rev) throw new Error(REPLACED);
 	}
 
 	mainText(id: ConversationId, text: (plan: Plan) => string | undefined): string | undefined {
@@ -138,6 +144,8 @@ class Live {
 	}
 }
 
+const REPLACED = "A new plan replaced the one you were given: stop, and report what you did";
+
 type Ctx = Parameters<Parameters<typeof chord>[0]>[0];
 const working = (thing: PlanId, ctx: Ctx) => getThingWith(PlanKind, thing, "work", ctx);
 
@@ -148,6 +156,7 @@ function gate(live: Live) {
 			if (call.name !== "edit" && call.name !== "write") return undefined;
 			const { plan } = live;
 			if (plan === undefined) return { block: "The session's plan is not loaded: try again." };
+			if ((live.planOf(api.conversationId) ?? plan.rev) < plan.rev) return { block: REPLACED };
 			const block = heldBack(plan, live.isMain(api.conversationId));
 			return block === undefined ? undefined : { block };
 		},

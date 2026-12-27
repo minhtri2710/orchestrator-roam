@@ -1,15 +1,22 @@
 // The tools, the sections and goal mode with an agent on the fake model.
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import {
 	builtInPlugin,
+	ids,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
 	testHarness,
 	testServer,
+	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall, ROOT_CONVERSATION_ID } from "@earendil-works/pi-roam/v1/worker";
 import { GOAL_MAX_ROUNDS, type Plan } from "../src/plan.ts";
@@ -214,3 +221,48 @@ it("leaves plan mode off when the first plan is refused", async () => {
 	await script(`await ${T}write({ goal: "G", steps: ${twice} }).catch(() => 0)`);
 	assert.equal((await read())?.on ?? false, false);
 });
+
+const DONE = ["a", "b"].map((step) => `await ${T}done({ step: "${step}", proof: "seen" });`).join(" ");
+for (const [state, finish] of [
+	["runs", ""],
+	["is complete", DONE],
+] as const)
+	it(`lets the subagent of a replaced plan change no file while the new one ${state}, and holds no other back`, async () => {
+		const folder = await mkdtemp(join(tmpdir(), "orchestrator-session-"));
+		try {
+			await h.close(context);
+			const machine = await server.host.root(async (ctx) => {
+				const { thing } = await ctx.get(OneThing, { kind: ThisDevice.name });
+				return (await until(thing, (id) => id !== "", within("This device", ctx))) as MachineId;
+			}, context);
+			const plugins = [ROOT, ...["subagents", "environments", "tools"].map(builtInPlugin)];
+			const location = { machine, folder: ids.folder(folder) };
+			h = await testHarness(server, { plugins, settings: "agent thing", location }, context);
+			const release = Promise.withResolvers<void>();
+			const names = ["plan-1", "plan-2", "helper", "plan-9"];
+			const said = new Map<string, string>();
+			const spawn = (name: string) =>
+				`await tools.pi__subagents__tools__spawn({ name: "${name}", task: "TASK ${name}." });`;
+			const main = [call(`${WRITE}; ${spawn("plan-1")} ${WRITE}; ${names.slice(1).map(spawn).join("")} ${finish}`)];
+			h.respond(
+				Array.from({ length: 30 }, () => async ({ messages }: { messages: readonly { role: string }[] }) => {
+					const name = /TASK ([\w-]+)\./.exec(JSON.stringify(messages.find(({ role }) => role === "user")))?.[1];
+					if (name === undefined) return main.shift() ?? fauxAssistantMessage("Heard.");
+					const last = messages.at(-1)!;
+					if (last.role === "toolResult") {
+						said.set(name, JSON.stringify(last));
+						return fauxAssistantMessage("Reported.");
+					}
+					await release.promise;
+					return call(`return await tools.write({ path: "${name}.txt", content: "x" })`);
+				}) as never,
+			);
+			await h.ask("go", context);
+			release.resolve();
+			for (let i = 0; i < 100 && said.size < names.length; i++) await new Promise((done) => setTimeout(done, 50));
+			assert.match(said.get("plan-1") ?? "", /new plan replaced .*stop, and report/);
+			assert.deepEqual((await readdir(folder)).sort(), ["helper.txt", "plan-2.txt", "plan-9.txt"]);
+		} finally {
+			await rm(folder, { recursive: true, force: true });
+		}
+	});
