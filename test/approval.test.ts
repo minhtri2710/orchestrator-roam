@@ -1,7 +1,8 @@
 // The whole flow on a real server and session worker: with auto off a plan waits, its edits held back; a person sends a
 // note, the server restarts, the person approves, and the agent runs the plan and changes the file.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -433,6 +434,58 @@ it("gives the plan to a subagent on the chosen model, holds the main agent's edi
 	assert.deepEqual([plan.steps[0]?.proof, plan.outcome], ["made", "looked at made.txt"]);
 	assert.ok(existsSync(join(folder, "made.txt")));
 });
+
+/** The last version that keeps neither who was started under which plan nor the Stops a goal had. */
+const BEFORE_DOCS = "7d4e72e";
+const known = spawnSync("git", ["-C", ROOT, "cat-file", "-e", `${BEFORE_DOCS}^{commit}`]).status === 0;
+
+it(
+	"leaves a session that an older version opens, with its plan and goal, starting nothing",
+	{ skip: !known },
+	async () => {
+		const old = join(folder, "old");
+		mkdirSync(old);
+		const files = execFileSync("git", ["-C", ROOT, "archive", BEFORE_DOCS], { maxBuffer: 2 ** 28 });
+		execFileSync("tar", ["-x", "-C", old], { input: files });
+		symlinkSync(join(ROOT, "node_modules"), join(old, "node_modules"));
+		const session = await working(
+			[
+				script(
+					`await ${T}goal({ task: "ship it" }); const { next } = await ${WRITE}; const from = next.indexOf("{"); ` +
+						'await tools.pi__subagents__tools__spawn(JSON.parse(next.slice(from, next.indexOf("}. If it stopped") + 1)));',
+				),
+				"Delegated.\nGOAL_BLOCKED",
+				"Heard.\nGOAL_BLOCKED",
+				"Still here.\nGOAL_BLOCKED",
+			],
+			true,
+			[script('await tools.bash({ command: "sleep 2" })'), "Gave up."],
+		);
+		await answered(session, "Heard.");
+		const before = await planWhen(session, "the plan", () => true);
+		assert.deepEqual([before.phase, before.until?.task], ["execute", "ship it"]);
+		const entries = () =>
+			as(async (ctx) => {
+				const read = withTicks(await mainOf(session, ctx), "read")!;
+				return (await read.entries({ limit: 100, order: "descending" }, ctx)).items.length;
+			});
+		const had = await entries();
+		const { dataDir } = t;
+		await t.stop(context);
+		t = await testServer({ plugins: [old, TEST_MODEL_PROVIDER], dataDir }, context);
+		assert.deepEqual(await planWhen(session, "the plan", () => true), before);
+		assert.equal(await entries(), had);
+		await new Promise((done) => setTimeout(done, 2_000));
+		assert.equal(await entries(), had);
+		await as(async (ctx) => {
+			const feed = withTicks(await mainOf(session, ctx), "send")!;
+			await feed.submit({ parts: ["There?"], whenBusy: "steer", requestId: uuidv7() }, ctx);
+		});
+		await answered(session, "Still here.");
+		assert.deepEqual(await planWhen(session, "the plan", () => true), before);
+		assert.deepEqual(t.errors, []);
+	},
+);
 
 it("lets only the subagent that runs a plan mark its steps done", async () => {
 	const session = await working(
