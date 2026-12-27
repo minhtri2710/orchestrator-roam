@@ -22,6 +22,8 @@
 - A first plan that is refused no longer leaves plan mode on, with edits held back.
 - An edit held back during the review says to write a new plan, not to send the change to a subagent that can't edit.
 - The subagent of a plan that a new one replaced can no longer edit files; it is told to stop and report.
+- Goal mode goes on when the subagent that should run the plan was never started, failed or was stopped. It had waited for
+  a report that never came.
 
 ## [0.1.1]
 

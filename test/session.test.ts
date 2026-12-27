@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type IdOf, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { OneThing } from "@earendil-works/pi-roam/v1/server";
+import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	builtInPlugin,
 	ids,
@@ -19,6 +19,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall, ROOT_CONVERSATION_ID } from "@earendil-works/pi-roam/v1/worker";
+import { SettingsKind } from "../contract.ts";
 import { GOAL_MAX_ROUNDS, type Plan } from "../src/plan.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -266,3 +267,25 @@ for (const [state, finish] of [
 			await rm(folder, { recursive: true, force: true });
 		}
 	});
+
+it("sends a goal on when no subagent works on the plan it runs", async () => {
+	const executor = { provider: "p", model: "m", thinking: "off" };
+	await server.host.root(async (ctx) => {
+		const { thing } = await ctx.get(OneThing, { kind: SettingsKind.name });
+		const id = (await until(thing, (now) => now !== "", within("the settings", ctx))) as IdOf<typeof SettingsKind>;
+		const workspace = await (await ctx.get(Things, {})).pi({}, ctx);
+		const settings = await ctx.get(SettingsKind.contract, { workspace, thing: id });
+		await withTicks(settings, "edit")!.set({ executor: executor as never }, ctx);
+	}, context);
+	let audit = "";
+	h.respond([
+		call(`await ${T}goal({ task: "ship it" }); return ${WRITE}`),
+		fauxAssistantMessage("I forgot to start it."),
+		({ messages }: { messages: readonly unknown[] }) => {
+			audit = JSON.stringify(messages.at(-1));
+			return fauxAssistantMessage("GOAL_BLOCKED");
+		},
+	] as never);
+	await h.ask("/goal ship it", context);
+	assert.match(audit, /\[goal audit 1\/20\]/);
+});
