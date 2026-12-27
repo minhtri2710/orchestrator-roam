@@ -50,7 +50,9 @@ export function PlanScreen({ held }: Props) {
 	const pressed = useRef<HTMLElement>(null);
 	const noted = plan.steps.some(({ note }) => note !== undefined);
 	const waiting = plan.phase === "plan" && plan.steps.length > 0;
-	const tooSoon = useTooSoon(`${plan.rev} ${noted} ${waiting}`);
+	const tooSoon = useTooSoon(`${noted} ${waiting}`);
+	// Only an approval is of a plan: nothing else waits when the agent writes a new one.
+	const unread = useTooSoon(String(plan.rev));
 	const press = (step: Parameters<typeof action.run>[0]) => (event: MouseEvent<HTMLElement>) => {
 		if (tooSoon(event)) return;
 		pressed.current = event.currentTarget;
@@ -63,6 +65,15 @@ export function PlanScreen({ held }: Props) {
 		if (document.activeElement === document.body) state.current?.focus({ preventScroll: true });
 	});
 	const done = plan.steps.filter(({ status }) => status === "done").length;
+	const [open, setOpen] = useState(false);
+	// The notes being written. A new plan starts them over, also under the same step id.
+	const [drafts, setDrafts] = useState<Readonly<Record<string, string | undefined>>>({});
+	const keyOf = ({ id }: Step) => `${plan.rev}:${id}`;
+	const fold = useRef<HTMLButtonElement>(null);
+	// The done steps are under one fold, but for those with a note that is being written or waits to be sent.
+	const folded = plan.steps.filter(
+		(step) => step.status === "done" && step.note === undefined && drafts[keyOf(step)] === undefined,
+	);
 	const outcome = plan.outcome && t(plan.steps.length === 0 ? "dropped" : "reviewed", plan.outcome);
 	return (
 		<Stack className={styles.plan} style={{ height: "100%" }}>
@@ -96,10 +107,23 @@ export function PlanScreen({ held }: Props) {
 						<Text ref={state} role="status" tabIndex={-1}>
 							{t("progress", t(PHASES[plan.phase]), done, plan.steps.length)}
 						</Text>
+						{folded.length > 0 && (
+							<Button aria-expanded={open} hierarchy="tertiary" onClick={() => setOpen(!open)} ref={fold}>
+								{t("stepsDone", folded.length)}
+							</Button>
+						)}
 						<ol style={{ margin: 0, paddingInlineStart: "1.5em" }}>
-							{plan.steps.map((step) => (
-								// A new plan starts its notes over, also under the same step id.
-								<StepItem key={`${plan.rev}:${step.id}`} steer={steer} step={step} />
+							{plan.steps.map((step, at) => (
+								<StepItem
+									draft={drafts[keyOf(step)]}
+									hidden={!open && folded.includes(step)}
+									key={keyOf(step)}
+									number={at + 1}
+									onDraft={(draft) => setDrafts((now) => ({ ...now, [keyOf(step)]: draft }))}
+									onHidden={() => fold.current?.focus({ preventScroll: true })}
+									steer={steer}
+									step={step}
+								/>
 							))}
 						</ol>
 					</>
@@ -112,7 +136,12 @@ export function PlanScreen({ held }: Props) {
 					<Stack direction="row" gap="small">
 						{/* Each at its own end: neither ever takes the other's place. */}
 						{waiting && (
-							<Button onClick={press((ctx) => steer.approve({ rev: plan.rev }, ctx))} pending={action.pending}>
+							<Button
+								onClick={(event) => {
+									if (!unread(event)) press((ctx) => steer.approve({ rev: plan.rev }, ctx))(event);
+								}}
+								pending={action.pending}
+							>
 								{t("approve")}
 							</Button>
 						)}
@@ -133,18 +162,30 @@ export function PlanScreen({ held }: Props) {
 	);
 }
 
-function StepItem({ step, steer }: { readonly step: Step; readonly steer: Steer | undefined }) {
+function StepItem({
+	step,
+	number,
+	steer,
+	draft,
+	hidden,
+	onDraft,
+	onHidden,
+}: {
+	readonly step: Step;
+	readonly number: number;
+	readonly steer: Steer | undefined;
+	readonly draft: string | undefined;
+	readonly hidden: boolean;
+	readonly onDraft: (draft: string | undefined) => void;
+	readonly onHidden: () => void;
+}) {
 	const { t } = useMessages(messages);
 	const action = useAction(steer);
-	const [draft, setDraft] = useState<string>();
-	const [open, setOpen] = useState(false);
-	// A done step is one line, unless a note on it is being written or waits to be sent.
-	const foldable = step.status === "done" && draft === undefined && step.note === undefined;
-	const tooSoon = useTooSoon(`${foldable} ${draft === undefined}`);
+	const tooSoon = useTooSoon(String(draft === undefined));
 	const closed = useRef(false);
 	const close = () => {
 		closed.current = true;
-		setDraft(undefined);
+		onDraft(undefined);
 	};
 	/** The keyboard goes on from the button that comes back when a note's form closes. */
 	const back = (button: HTMLElement | null) => {
@@ -157,29 +198,19 @@ function StepItem({ step, steer }: { readonly step: Step; readonly steer: Steer 
 		const result = await action.run((ctx) => steer.note({ step: step.id, text }, ctx));
 		if (result.kind === "done") close();
 	};
-	const title = (
-		<>
-			<strong>{step.id}</strong> · {t(step.status)}
-		</>
-	);
-	const fold = (
-		<Button
-			aria-expanded={open}
-			density="compact"
-			hierarchy="tertiary"
-			onClick={(event) => {
-				if (!tooSoon(event)) setOpen(!open);
-			}}
-			ref={back}
-		>
-			<span>{title}</span>
-		</Button>
-	);
-	if (foldable && !open) return <li>{fold}</li>;
+	// Closing its note's form put the step under the fold.
+	useLayoutEffect(() => {
+		if (!hidden || !closed.current) return;
+		closed.current = false;
+		if (document.activeElement === document.body) onHidden();
+	});
+	if (hidden) return null;
 	return (
-		<li style={{ marginBlockEnd: "1em" }}>
+		<li style={{ marginBlockEnd: "1em" }} value={number}>
 			<Stack align="start" gap="xxSmall">
-				{foldable ? fold : <Text>{title}</Text>}
+				<Text>
+					<strong>{step.id}</strong> · {t(step.status)}
+				</Text>
 				<Text style={{ whiteSpace: "pre-wrap" }}>{step.task}</Text>
 				{step.files && <Text>{t("files", step.files.join(", "))}</Text>}
 				{step.verify?.map((check) => (
@@ -195,7 +226,7 @@ function StepItem({ step, steer }: { readonly step: Step; readonly steer: Steer 
 						<Button
 							hierarchy="tertiary"
 							onClick={(event) => {
-								if (!tooSoon(event)) setDraft(step.note ?? "");
+								if (!tooSoon(event)) onDraft(step.note ?? "");
 							}}
 							ref={back}
 						>
@@ -207,7 +238,7 @@ function StepItem({ step, steer }: { readonly step: Step; readonly steer: Steer 
 								aria-label={t("noteOn", step.id)}
 								autoFocus
 								maxLength={2_000}
-								onValueChange={setDraft}
+								onValueChange={onDraft}
 								rows={3}
 								value={draft}
 							/>

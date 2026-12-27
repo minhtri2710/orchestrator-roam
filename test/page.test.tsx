@@ -12,7 +12,7 @@ import { CommandSource } from "../src/commands.tsx";
 import type { StepInput } from "../src/plan.ts";
 import { PLAN_READ, PlanScreen } from "../src/plan-view.tsx";
 import { SETTINGS_READ, SettingsPart } from "../src/settings.tsx";
-import { done, talkedIn, written } from "./page.node.ts";
+import { agent, done, talkedIn, written } from "./page.node.ts";
 
 const NO_ROUTE = { value: undefined, inner: [], go: () => {}, replace: () => {} };
 const BUILT_INS = ["things", "transcript", "mentions", "preferences", "providers", "prompt"];
@@ -81,7 +81,7 @@ it("shows the steps live, keeps a note, sends the notes and approves the plan sh
 	assert.equal(on.screen.queryByText("Proof: bench: 820 ms"), null);
 	on.screen.getByText("Replan if: the disk is the limit");
 	await settled();
-	await on.user.click(on.screen.getByRole("button", { name: "measure · Done" }));
+	await on.user.click(on.screen.getByRole("button", { name: "1 done" }));
 	on.screen.getByText("Proof: bench: 820 ms");
 	on.screen.getByText("Check: npm run bench");
 	assert.ok(on.screen.queryByRole("button", { name: "Approve and run" }) === null);
@@ -102,6 +102,89 @@ it("keeps a note being typed when its step gets done, and the step open while it
 	await on.user.type(box, " start");
 	await on.user.click(on.screen.getByRole("button", { name: "Save" }));
 	await on.screen.findByText("Your note: Cold start");
+	assert.equal(on.screen.queryByRole("button", { name: "1 done" }), null);
+	// Its note sent, the step goes under the fold.
+	await settled();
+	await on.user.click(await on.screen.findByRole("button", { name: "Send notes" }));
+	await on.screen.findByRole("button", { name: "1 done" });
+	assert.equal(on.screen.queryByText("Proof: bench: 820 ms"), null);
+});
+
+it("folds the done steps together, open for as long as a person wants, and keeps their numbers", async () => {
+	const steps = Array.from({ length: 5 }, (_, at) => ({ id: `s${at + 1}`, task: `Do part ${at + 1}` }));
+	const { page: on, session, thing } = await opened("editor", steps);
+	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
+	await on.screen.findByText("Running · 0 of 5 done");
+	for (const id of ["s1", "s2", "s3"]) await done(session, thing, id, `proof of ${id}`);
+	const fold = await on.screen.findByRole("button", { name: "3 done" });
+	const shown = () => [...document.querySelectorAll("li")].map(({ value }) => value);
+	assert.deepEqual(shown(), [4, 5]);
+	await on.loaded();
+	await on.user.click(fold);
+	assert.deepEqual(shown(), [1, 2, 3, 4, 5]);
+	await done(session, thing, "s4", "proof of s4");
+	await on.screen.findByRole("button", { name: "4 done" });
+	for (const id of ["s1", "s2", "s3", "s4"]) on.screen.getByText(`Proof: proof of ${id}`);
+	// The keyboard goes on from the fold when a note's form closes and its step goes under it.
+	await on.user.click(on.screen.getAllByRole("button", { name: "Add note" })[0]!);
+	await on.user.click(on.screen.getByRole("button", { name: "3 done" }));
+	assert.deepEqual(shown(), [1, 5]);
+	on.screen.getByRole("button", { name: "Cancel" }).focus();
+	await on.user.keyboard("{Enter}");
+	await waitFor(() => assert.deepEqual(shown(), [5]));
+	assert.equal(document.activeElement?.textContent, "4 done");
+});
+
+it("keeps a phone's page as wide as the screen with the longest step id", async () => {
+	const id = "a".repeat(48);
+	const { page: on, session, thing } = await opened("editor", [{ id, task: "Measure" }, STEPS[1]!]);
+	await on.setViewport({ width: 390, height: 844, phone: true });
+	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
+	await on.screen.findByText("Running · 0 of 2 done");
+	await done(session, thing, id, "bench: 820 ms");
+	const fold = await on.screen.findByRole("button", { name: "1 done" });
+	const fits = () => {
+		for (const one of document.querySelectorAll("li, button, [role=switch], h2"))
+			assert.ok(one.getBoundingClientRect().right <= 390, one.textContent ?? "");
+		assert.ok(document.documentElement.scrollWidth <= 390);
+	};
+	fits();
+	await on.loaded();
+	await on.user.click(fold);
+	on.screen.getByText("Proof: bench: 820 ms");
+	fits();
+});
+
+for (const phone of [false, true])
+	it(`ends goal mode while the agent keeps changing the plan, ${phone ? "on a phone" : "on a desktop"}`, async () => {
+		const { page: on, session, thing } = await opened("editor");
+		if (phone) await on.setViewport({ width: 390, height: 844, phone });
+		await agent(session, thing, { task: "Start in a second" });
+		await on.user.mouse.move(await on.screen.findByRole("button", { name: "Stop" }));
+		for (let change = 0; change < 6; change++) {
+			await agent(session, thing, { goal: `Goal ${change}`, steps: STEPS });
+			await on.screen.findByText(`Goal ${change}`);
+			await after(200);
+		}
+		await agent(session, thing, { goal: "Last", steps: STEPS });
+		await on.screen.findByText("Last");
+		await on.user.mouse.down();
+		await on.user.mouse.up();
+		await waitFor(() => assert.deepEqual(calls(on), [["stopGoal", {}]]));
+		await on.loaded();
+	});
+
+it("takes no approval of a plan that only just changed", async () => {
+	const { page: on, session, thing } = await opened("editor");
+	const approve = on.screen.getByRole("button", { name: "Approve and run" });
+	await agent(session, thing, { goal: "Another", steps: STEPS });
+	await on.screen.findByText("Another");
+	approve.click();
+	await settled();
+	assert.deepEqual(calls(on), []);
+	await on.user.click(approve);
+	await waitFor(() => assert.deepEqual(calls(on), [["approve", { rev: 2 }]]));
+	await on.loaded();
 });
 
 const GAPS = [0, 60, 120, 250, 350, 500, 700];
@@ -207,7 +290,7 @@ it("gives a finger 44 pixels, and a mouse the usual size", async () => {
 	const { page: on, session, thing } = await opened("editor");
 	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
 	await done(session, thing, "measure", "bench: 820 ms");
-	await on.screen.findByRole("button", { name: "measure · Done" });
+	await on.screen.findByRole("button", { name: "1 done" });
 	await on.loaded();
 	const heights = () =>
 		on.screen
