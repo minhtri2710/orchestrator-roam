@@ -11,7 +11,7 @@ A Pi Roam version of [pi-orchestrator](https://github.com/minhtri2710/pi-orchest
 - **Start a plan.** Ask for one, or pick `/plan` in the composer. To turn plan mode on first, add a Plan to the session
   with + New, or use its switch.
 - **Comment.** Add notes to steps in the plan, then Send notes. The agent gets them as your message.
-- **Approve.** By default a plan runs as soon as it is written. To approve each one, open Settings, Orchestrator, and
+- **Approve.** Notes you have not sent go to the agent with the approval. By default a plan runs as soon as it is written. To approve each one, open Settings, Orchestrator, and
   turn off "Run plans without approval".
 - **Another model.** In the same settings, choose the model that runs plans. A subagent on it does the work and your
   session's agent reviews the result.

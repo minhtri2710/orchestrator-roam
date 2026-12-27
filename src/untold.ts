@@ -32,13 +32,26 @@ const Stored = orchestratorPlugin.document("untold", {
 	initial: () => ({ approvals: {} }),
 });
 
+/** By step, the notes an approval is told with. Not in the approval: a version from before would not load that. */
+const Notes = map(str());
+export type Notes = Static<typeof Notes>;
+const StoredNotes = orchestratorPlugin.document("untold-notes", {
+	version: 1,
+	schema: obj({ approvals: map(obj({ plan: str(), notes: Notes })) }),
+	persist: true,
+	checkpointWhen: () => true,
+	initial: () => ({ approvals: {} }),
+});
+
 export const Untold = orchestratorPlugin.local("untold-store", {
 	version: 1,
 	params: {},
 	members: {
 		/** By the request id each is told with. */
 		approvals: map(Approval),
-		put: method(obj({ id: str(), approval: Approval })),
+		/** By the same id. */
+		notes: map(obj({ plan: str(), notes: Notes })),
+		put: method(obj({ id: str(), approval: Approval, notes: Notes })),
 		drop: method(obj({ id: str() })),
 	},
 });
@@ -46,9 +59,17 @@ export const Untold = orchestratorPlugin.local("untold-store", {
 export function serveUntold(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(Untold, (_params, self) => {
 		const stored = self.document(Stored);
+		const noted = self.document(StoredNotes);
 		return {
 			approvals: self.derive([stored], ([{ approvals }]) => approvals),
-			put: async ({ id, approval }, ctx) => {
+			notes: self.derive([noted], ([{ approvals }]) => approvals),
+			put: async ({ id, approval, notes }, ctx) => {
+				// First: an approval is never there without its notes.
+				await noted.change((draft) => {
+					for (const [other, { plan }] of Object.entries(draft.approvals))
+						if (plan === approval.plan) delete draft.approvals[other];
+					draft.approvals[id] = { plan: approval.plan, notes };
+				}, ctx);
 				await stored.change((draft) => {
 					// One left of an approval that was never saved must not pass for this one.
 					for (const [other, { plan }] of Object.entries(draft.approvals))
@@ -59,6 +80,9 @@ export function serveUntold(host: FacetHost<PiRoamPrincipal>): void {
 			},
 			drop: async ({ id }, ctx) => {
 				await stored.change((draft) => {
+					delete draft.approvals[id];
+				}, ctx);
+				await noted.change((draft) => {
 					delete draft.approvals[id];
 				}, ctx);
 				return null;

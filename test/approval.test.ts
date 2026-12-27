@@ -313,13 +313,69 @@ it("tells no approval left of a plan that waits, changed, or has a step done", a
 		for (const workspace of sessions) {
 			const plan = await as((own) => thingIn(PlanKind, workspace, own));
 			const approval = { plan, workspace, rev: 1, person: owner.person, name: owner.name };
-			await (await ctx.get(Untold, {})).put({ id: uuidv7(), approval }, ctx);
+			await (await ctx.get(Untold, {})).put({ id: uuidv7(), approval, notes: {} }, ctx);
 		}
 	}, context);
 	await cutOff(() => []);
 	assert.deepEqual(await Promise.all(sessions.map(heard)), [0, 0, 0]);
 	const left = await t.host.root(async (ctx) => (await ctx.get(Untold, {})).approvals.value, context);
 	assert.deepEqual(left, {});
+});
+
+const NOTE = "Keep the cache";
+const LATER = "And the log";
+const noteOf = async (session: SessionId) => (await planWhen(session, "the plan", () => true)).steps[0]?.note;
+const writeNote = (session: SessionId, text: string) =>
+	as(async (ctx) => (await steering(session, ctx)).note({ step: "a", text }, ctx));
+
+it("sends notes not sent yet with the approval, and clears them once the agent heard them", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard."], false);
+	await answered(session, "Planned.");
+	await writeNote(session, NOTE);
+	let ended = true;
+	sendsThrough(async (send) => {
+		if (ended) throw new Error("The session's work ended");
+		await send();
+	});
+	await assert.rejects(approve(session));
+	assert.equal(await noteOf(session), NOTE);
+	ended = false;
+	await approve(session);
+	assert.equal((await answered(session, "Heard.")).split(NOTE).length, 2);
+	assert.equal(await noteOf(session), undefined);
+});
+
+for (const point of ["before", "after"] as const)
+	it(`loses no note when a restart cuts an approval off right ${point} the send`, async () => {
+		const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard.", "Twice."], false);
+		await answered(session, "Planned.");
+		await writeNote(session, NOTE);
+		const reached = Promise.withResolvers<void>();
+		sendsThrough(async (send) => {
+			if (point === "after") await send();
+			reached.resolve();
+			return new Promise(() => {});
+		});
+		const pressed = approve(session).catch(() => {});
+		await reached.promise;
+		// Written once the message was made: it is in none, so it must stay.
+		await writeNote(session, LATER);
+		t = await t.restart(context);
+		await pressed;
+		const said = await answered(session, "Heard.");
+		await new Promise((done) => setTimeout(done, 1_000));
+		assert.deepEqual([said.split(NOTE).length, said.includes(LATER)], [2, false]);
+		assert.equal(await noteOf(session), LATER);
+		assert.equal(await heard(session), 1);
+	});
+
+it("clears the notes of an approval told after a restart", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard."], false);
+	await answered(session, "Planned.");
+	await writeNote(session, NOTE);
+	await cutOff(() => [approve(session)]);
+	assert.equal((await answered(session, "Heard.")).split(NOTE).length, 2);
+	await planWhen(session, "the note gone", ({ steps }) => steps[0]?.note === undefined);
 });
 
 it("takes back an approval that could not be sent, with plan mode as it was, and tells the next one", async () => {

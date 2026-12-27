@@ -14,6 +14,8 @@
   and only once. A press of **Approve and run** that approved nothing is never told as an approval.
 - Notes reach the agent once, also when you leave while they are on their way and send them again on coming back.
   A restart of Pi in that moment can still leave them in the plan: see the README's limits.
+- **Approve and run** sends the notes you had not sent, and clears them only once the agent heard them, also after a restart
+  of Pi. They had stayed behind in the plan while it ran.
 - **Send notes** and **Approve and run** stay in place when a note's form opens or closes.
 - A goal you stop just as the agent is sent on stays stopped.
 - A Stop ends the goal also when Pi closes the session's worker right after it. The next message had started the audits

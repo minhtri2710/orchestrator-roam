@@ -51,11 +51,25 @@ export function goalMark(reply: string): "complete" | "blocked" | undefined {
 	return last === "GOAL_COMPLETE" ? "complete" : last === "GOAL_BLOCKED" ? "blocked" : undefined;
 }
 
+const notesIn = (plan: Plan) =>
+	plan.steps.flatMap(({ id, status, note }) => (note === undefined ? [] : [`- ${id} [${status}]: ${note}`]));
+
+/** A person's approval as their message to the agent, with the notes they had not sent. */
+export function approvedText(plan: Plan): string {
+	const notes = notesIn(plan);
+	const said =
+		notes.length === 0
+			? []
+			: [
+					"My notes on its steps are part of the approval. Follow them, and give them to the subagent if one runs the plan:",
+					...notes,
+				];
+	return [`[plan approved] ${nextFor(plan)}`, ...said].join("\n");
+}
+
 /** A person's notes as their message to the agent; undefined without notes. */
 export function notesMessage(plan: Plan): string | undefined {
-	const notes = plan.steps.flatMap(({ id, status, note }) =>
-		note === undefined ? [] : [`- ${id} [${status}]: ${note}`],
-	);
+	const notes = notesIn(plan);
 	if (notes.length === 0) return undefined;
 	return [
 		"[plan notes] My notes on the plan's steps:",

@@ -5,10 +5,16 @@ import {
 	contribute,
 	defineFacet,
 	idOf,
+	int,
 	invalid,
 	isChordError,
+	map,
+	method,
+	obj,
 	type PiRoamPrincipal,
 	reportError,
+	str,
+	ThingId,
 	ThingsList,
 	until,
 	uuidv7,
@@ -25,12 +31,14 @@ import {
 	finishPlan,
 	NO_PLAN,
 	noteStep,
+	notesOf,
 	type Plan,
 	setMode,
 	unapprovePlan,
+	withNotes,
 	writePlan,
 } from "./src/plan.ts";
-import { nextFor, notesMessage } from "./src/prompts.ts";
+import { approvedText, notesMessage } from "./src/prompts.ts";
 import { sendAs, sessionSend } from "./src/send.ts";
 import { type Approval, serveUntold, Untold } from "./src/untold.ts";
 
@@ -42,7 +50,12 @@ const SettingsValue = orchestratorPlugin.thingValue(SettingsKind, "choices", {
 	migrate: (old) => old as Settings,
 });
 
-const approvedText = (plan: Plan) => `[plan approved] ${nextFor(plan)}`;
+/** Drops notes of a plan that its agent heard. Server code only: it checks no caller. */
+const SentNotes = orchestratorPlugin.local("sent-notes", {
+	version: 1,
+	params: { plan: ThingId },
+	members: { clear: method(obj({ rev: int(), notes: map(str()) })) },
+});
 
 /** Tells an approval that a server left untold when it stopped, unless it was never saved or the plan moved on. */
 async function tellLeft(id: string, approval: Approval, root: Ctx<PiRoamPrincipal>): Promise<void> {
@@ -58,18 +71,39 @@ async function tellLeft(id: string, approval: Approval, root: Ctx<PiRoamPrincipa
 	});
 	const row = rows.find(({ thing }) => thing === approval.plan);
 	if (row !== undefined) {
-		const held = await root.get(PlanKind.contract, { workspace, thing: idOf(PlanKind, row)! });
+		const thing = idOf(PlanKind, row)!;
+		const held = await root.get(PlanKind.contract, { workspace, thing });
 		const plan = withTicks(held, "read")!.plan.value as Plan;
 		// Read after the plan: an approval saved meanwhile has put its own entry in place of this one, and tells it.
-		const there = (await root.get(Untold, {})).approvals.value[id] !== undefined;
-		if (there && plan.rev === rev && plan.phase === "execute" && plan.steps.every(({ status }) => status !== "done"))
-			await sendAs({ person, name }, workspace, id, approvedText(plan), root);
+		const untold = await root.get(Untold, {});
+		const there = untold.approvals.value[id] !== undefined;
+		if (
+			there &&
+			plan.rev === rev &&
+			plan.phase === "execute" &&
+			plan.steps.every(({ status }) => status !== "done")
+		) {
+			// The notes it was made with: the agent may have heard it, and one written since is in no message.
+			const told = withNotes(plan, untold.notes.value[id]?.notes ?? {});
+			await sendAs({ person, name }, workspace, id, approvedText(told), root);
+			await (await root.get(SentNotes, { plan: thing })).clear({ rev, notes: notesOf(told) }, root);
+		}
 	}
 	await (await root.get(Untold, {})).drop({ id }, root);
 }
 
 export default defineFacet((host) => {
 	serveUntold(host);
+	host.serve(SentNotes, ({ plan }, self) => {
+		const stored = PlanValue.at(self, plan as PlanId);
+		return {
+			clear: ({ rev, notes }, ctx) =>
+				stored.update((now) => {
+					const plan = JSON.parse(JSON.stringify(now)) as Plan;
+					return clearNotes(plan, withNotes({ ...plan, rev }, notes));
+				}, ctx),
+		};
+	});
 	contribute(host, orchestratorPlugin.id("tell-left"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		self.onLive(async (live) => {
@@ -180,17 +214,22 @@ export default defineFacet((host) => {
 					const id = uuidv7();
 					const drop = () => runtime.value.host.root((root) => untold.drop({ id }, root), BACKGROUND_CONTEXT);
 					let on = true;
-					const save = async () => {
+					const save = async (): Promise<Plan> => {
 						// Before the entry: a press that approves nothing must leave none.
-						moved(stored.value.value, (now) => approvePlan(now, rev));
-						await untold.put({ id, approval: { plan: thing, workspace, rev, ...by } }, ctx);
-						return change((now) => {
+						const notes = notesOf(moved(stored.value.value, (now) => approvePlan(now, rev)));
+						await untold.put({ id, approval: { plan: thing, workspace, rev, ...by }, notes }, ctx);
+						let same = true;
+						const saved = await change((now) => {
 							on = now.on;
-							return approvePlan(now, rev);
+							const next = approvePlan(now, rev);
+							same = JSON.stringify(notesOf(now)) === JSON.stringify(notes);
+							return same ? next : now;
 						}, ctx).catch(async (error) => {
 							await drop();
 							throw error;
 						});
+						// A note came in between: the approval goes with it.
+						return same ? saved : save();
 					};
 					const mine = (saving.get(thing) ?? Promise.resolve()).catch(() => {}).then(save);
 					saving.set(thing, mine);
@@ -208,6 +247,10 @@ export default defineFacet((host) => {
 						await drop();
 						throw error;
 					}
+					await runtime.value.host.root(
+						(root) => change((now) => clearNotes(now, plan), root),
+						BACKGROUND_CONTEXT,
+					);
 					await drop();
 					return null;
 				},

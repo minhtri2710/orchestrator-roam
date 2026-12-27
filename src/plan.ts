@@ -111,6 +111,19 @@ export function noteStep(plan: Plan, id: string, note: string): Plan {
 	};
 }
 
+/** The notes on the plan's steps, by step. */
+export const notesOf = (plan: Plan): Record<string, string> =>
+	Object.fromEntries(plan.steps.flatMap(({ id, note }) => (note === undefined ? [] : [[id, note]])));
+
+/** The plan with `notes` in place of those on its steps. */
+export const withNotes = (plan: Plan, notes: Readonly<Record<string, string>>): Plan => ({
+	...plan,
+	steps: plan.steps.map(({ note: _, ...step }) => {
+		const note = notes[step.id];
+		return note === undefined ? step : { ...step, note };
+	}),
+});
+
 /** Drops the notes that were sent, keeping one changed meanwhile. */
 export function clearNotes(plan: Plan, sent: Plan): Plan {
 	if (plan.rev !== sent.rev) return plan;
