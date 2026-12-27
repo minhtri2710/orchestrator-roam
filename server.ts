@@ -15,7 +15,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Gives, ServerRuntime, thingServer, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
-import { FIRST_SETTINGS, PlanKind, PlanState, Settings, SettingsKind } from "./contract.ts";
+import { FIRST_SETTINGS, type PlanId, PlanKind, PlanState, Settings, SettingsKind } from "./contract.ts";
 import { orchestratorPlugin } from "./plugin.ts";
 import {
 	approvePlan,
@@ -85,6 +85,8 @@ export default defineFacet((host) => {
 			}, live);
 		});
 	});
+	/** The notes on their way to an agent, by plan: a second send waits for them, then finds none left. */
+	const sending = new Map<PlanId, Promise<unknown>>();
 	thingServer(host, PlanKind, {
 		values: [PlanValue],
 		implement: ({ thing, workspace, caller, self }) => {
@@ -143,14 +145,27 @@ export default defineFacet((host) => {
 				},
 				sendNotes: async ({ rev }, ctx) => {
 					const { send } = await sender(ctx);
-					const plan = await change((now) => {
-						if (now.rev !== rev) throw new Error("The plan changed since you read it");
-						return now;
-					}, ctx);
-					const text = notesMessage(plan);
-					if (text === undefined) return null;
-					await send(text);
-					await change((now) => clearNotes(now, plan), ctx);
+					const deliver = async () => {
+						const plan = await change((now) => {
+							if (now.rev !== rev) throw new Error("The plan changed since you read it");
+							return now;
+						}, ctx);
+						const text = notesMessage(plan);
+						if (text === undefined) return;
+						await send(text);
+						// Not on the caller's context: notes that were heard go, also when their sender left meanwhile.
+						await runtime.value.host.root(
+							(root) => change((now) => clearNotes(now, plan), root),
+							BACKGROUND_CONTEXT,
+						);
+					};
+					const mine = (sending.get(thing) ?? Promise.resolve()).catch(() => {}).then(deliver);
+					sending.set(thing, mine);
+					try {
+						await mine;
+					} finally {
+						if (sending.get(thing) === mine) sending.delete(thing);
+					}
 					return null;
 				},
 				approve: async ({ rev }, ctx) => {

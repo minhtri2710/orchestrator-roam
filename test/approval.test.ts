@@ -267,6 +267,58 @@ it("takes back an approval that could not be sent, with plan mode as it was, and
 	assert.ok((await answered(session, "Heard.")).includes(APPROVED));
 });
 
+it("sends notes once when the person leaves before the answer and sends again on coming back", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Noted.", "Twice."], false);
+	await answered(session, "Planned.");
+	const [told, left] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	let sends = 0;
+	sendsThrough(async (send) => {
+		sends++;
+		await send();
+		told.resolve();
+		await left.promise;
+	});
+	await as(async (ctx) => {
+		const steer = await steering(session, ctx);
+		await steer.note({ step: "a", text: "Keep it small" }, ctx);
+		const caller = withCancel(ctx);
+		const sending = steer.sendNotes({ rev: 1 }, caller.context).catch(() => {});
+		await told.promise;
+		caller.cancel(new Error("left"));
+		await sending;
+		const again = steer.sendNotes({ rev: 1 }, ctx);
+		// Time for the second to reach the server while the first is on its way.
+		await new Promise((done) => setTimeout(done, 200));
+		left.resolve();
+		await again;
+	});
+	await planWhen(session, "the note gone", ({ steps }) => steps[0]?.note === undefined);
+	assert.equal(sends, 1);
+});
+
+it("clears the notes the agent heard though the person left before the answer", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Noted."], false);
+	await answered(session, "Planned.");
+	const [told, left] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	sendsThrough(async (send) => {
+		await send();
+		told.resolve();
+		await left.promise;
+	});
+	await as(async (ctx) => {
+		const steer = await steering(session, ctx);
+		await steer.note({ step: "a", text: "Keep it small" }, ctx);
+		const caller = withCancel(ctx);
+		const sending = steer.sendNotes({ rev: 1 }, caller.context).catch(() => {});
+		await told.promise;
+		caller.cancel(new Error("left"));
+		await sending;
+		await new Promise((done) => setTimeout(done, 200));
+		left.resolve();
+	});
+	await planWhen(session, "the note gone", ({ steps }) => steps[0]?.note === undefined);
+});
+
 it("follows the plan within one script: a dropped plan holds edits, the next one lets them through", async () => {
 	const tried = '(await tools.write({ path: "made.txt", content: "x" }).then(() => "ran", () => "held"))';
 	const session = await working(
