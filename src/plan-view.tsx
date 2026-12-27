@@ -25,6 +25,8 @@ const PHASES = {
 	complete: "phaseComplete",
 } as const;
 
+const PADDING = "var(--spacing-large, 16px)";
+
 export function PlanScreen({ held }: Props) {
 	const { plan } = held.data;
 	const steer = held.can.steer;
@@ -32,64 +34,70 @@ export function PlanScreen({ held }: Props) {
 	const { t } = useMessages(messages);
 	const done = plan.steps.filter(({ status }) => status === "done").length;
 	const noted = plan.steps.some(({ note }) => note !== undefined);
+	const waiting = plan.phase === "plan" && plan.steps.length > 0;
 	const outcome = plan.outcome && t(plan.steps.length === 0 ? "dropped" : "reviewed", plan.outcome);
 	return (
-		<Stack gap="medium" style={{ padding: "var(--spacing-large, 16px)", overflowY: "auto", height: "100%" }}>
-			<RowList>
-				<SwitchRow
-					checked={plan.on}
-					description={t("modeLine")}
-					label={t("mode")}
-					{...(steer && { onChange: (on: boolean) => void action.run((ctx) => steer.setMode({ on }, ctx)) })}
-				/>
-			</RowList>
-			{plan.until && (
-				<Stack align="center" direction="row" gap="small">
-					<Text>{t("goalMode", plan.until.task, plan.until.rounds)}</Text>
-					{steer && (
-						<Button hierarchy="secondary" onClick={() => action.run((ctx) => steer.stopGoal({}, ctx))}>
-							{t("stopGoal")}
-						</Button>
-					)}
-				</Stack>
-			)}
-			{outcome && <Text>{outcome}</Text>}
-			{plan.steps.length === 0 ? (
-				<Text>{t("empty")}</Text>
-			) : (
-				<>
-					<Heading level={2} size={4}>
-						{plan.goal}
-					</Heading>
-					<Text role="status">{t("progress", t(PHASES[plan.phase]), done, plan.steps.length)}</Text>
-					<ol style={{ margin: 0, paddingInlineStart: "1.5em" }}>
-						{plan.steps.map((step) => (
-							// A new plan starts its notes over, also under the same step id.
-							<StepItem key={`${plan.rev}:${step.id}`} steer={steer} step={step} />
-						))}
-					</ol>
-				</>
-			)}
-			<ErrorLine text={action.error} />
-			{steer && (
-				<Stack direction="row" gap="small">
-					{noted && (
-						<Button
-							hierarchy="secondary"
-							onClick={() => action.run((ctx) => steer.sendNotes({ rev: plan.rev }, ctx))}
-							pending={action.pending}
-						>
-							{t("sendNotes")}
-						</Button>
-					)}
-					{plan.phase === "plan" && plan.steps.length > 0 && (
-						<Button
-							onClick={() => action.run((ctx) => steer.approve({ rev: plan.rev }, ctx))}
-							pending={action.pending}
-						>
-							{t("approve")}
-						</Button>
-					)}
+		<Stack style={{ height: "100%" }}>
+			<Stack gap="medium" style={{ padding: PADDING, overflowY: "auto", flex: 1, minHeight: 0 }}>
+				<RowList>
+					<SwitchRow
+						checked={plan.on}
+						description={t("modeLine")}
+						label={t("mode")}
+						{...(steer && { onChange: (on: boolean) => void action.run((ctx) => steer.setMode({ on }, ctx)) })}
+					/>
+				</RowList>
+				{plan.until && (
+					<Stack align="center" direction="row" gap="small">
+						<Text>{t("goalMode", plan.until.task, plan.until.rounds)}</Text>
+						{steer && (
+							<Button hierarchy="secondary" onClick={() => action.run((ctx) => steer.stopGoal({}, ctx))}>
+								{t("stopGoal")}
+							</Button>
+						)}
+					</Stack>
+				)}
+				{outcome && <Text>{outcome}</Text>}
+				{plan.steps.length === 0 ? (
+					<Text>{t("empty")}</Text>
+				) : (
+					<>
+						<Heading level={2} size={4}>
+							{plan.goal}
+						</Heading>
+						<Text role="status">{t("progress", t(PHASES[plan.phase]), done, plan.steps.length)}</Text>
+						<ol style={{ margin: 0, paddingInlineStart: "1.5em" }}>
+							{plan.steps.map((step) => (
+								// A new plan starts its notes over, also under the same step id.
+								<StepItem key={`${plan.rev}:${step.id}`} steer={steer} step={step} />
+							))}
+						</ol>
+					</>
+				)}
+			</Stack>
+			{/* Below what scrolls: a note's form that closes doesn't move them under the pointer. */}
+			{steer && (noted || waiting || action.error !== undefined) && (
+				<Stack gap="small" style={{ padding: PADDING }}>
+					<ErrorLine text={action.error} />
+					<Stack direction="row" gap="small">
+						{noted && (
+							<Button
+								hierarchy="secondary"
+								onClick={() => action.run((ctx) => steer.sendNotes({ rev: plan.rev }, ctx))}
+								pending={action.pending}
+							>
+								{t("sendNotes")}
+							</Button>
+						)}
+						{waiting && (
+							<Button
+								onClick={() => action.run((ctx) => steer.approve({ rev: plan.rev }, ctx))}
+								pending={action.pending}
+							>
+								{t("approve")}
+							</Button>
+						)}
+					</Stack>
 				</Stack>
 			)}
 		</Stack>

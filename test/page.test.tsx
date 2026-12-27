@@ -9,6 +9,7 @@ import type { TextItem } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
 import { type PlanId, PlanKind, SettingsKind } from "../contract.ts";
 import { CommandSource } from "../src/commands.tsx";
+import type { StepInput } from "../src/plan.ts";
 import { PLAN_READ, PlanScreen } from "../src/plan-view.tsx";
 import { SETTINGS_READ, SettingsPart } from "../src/settings.tsx";
 import { done, talkedIn, written } from "./page.node.ts";
@@ -21,20 +22,25 @@ const STEPS = [
 ];
 
 /** The page of a plan that waits for approval. */
-async function opened(as: "editor" | "viewer") {
+async function opened(as: "editor" | "viewer", steps: StepInput[] = STEPS) {
 	const page = await componentPage({ as, builtIns: BUILT_INS });
 	const session = await talkedIn(page.team);
 	const by = { kind: "plugin", plugin: ids.plugin("beowulf.orchestrator") } as const;
 	const made = { kind: PlanKind.name, workspace: session, name: "Plan", input: {}, by };
 	const thing = (await page.things.make(made)) as PlanId;
-	await written(session, thing, "Faster start", STEPS);
+	await written(session, thing, "Faster start", steps);
 	function Shown() {
 		const hold = useThing(PlanKind, session, thing, PLAN_READ);
 		return hold.kind === "ready" ? (
 			<PlanScreen held={hold.held} route={NO_ROUTE} thing={thing} workspace={session} />
 		) : null;
 	}
-	page.render(<Shown />);
+	// As tall as a page gives it.
+	page.render(
+		<div style={{ height: 600 }}>
+			<Shown />
+		</div>,
+	);
 	return { page, session, thing };
 }
 
@@ -69,6 +75,38 @@ it("shows the steps live, keeps a note, sends the notes and approves the plan sh
 	on.screen.getByText("Proof: bench: 820 ms");
 	assert.ok(on.screen.queryByRole("button", { name: "Approve and run" }) === null);
 	assert.deepEqual(on.errors, []);
+});
+
+it("keeps Send notes in place when a note's form closes", async () => {
+	const { page: on } = await opened("editor");
+	await on.screen.findByText("Waiting for approval · 0 of 2 done");
+	await on.loaded();
+	await on.user.click(on.screen.getAllByRole("button", { name: "Add note" })[0]!);
+	await on.user.type(on.screen.getByRole("textbox", { name: "Note on measure" }), "Cold start too");
+	await on.user.click(on.screen.getByRole("button", { name: "Save" }));
+	await waitFor(() => assert.ok(on.screen.queryByRole("textbox", { name: "Note on measure" }) === null));
+	const top = () => on.screen.getByRole("button", { name: "Send notes" }).getBoundingClientRect().top;
+	await on.user.click(on.screen.getByRole("button", { name: "Edit note" }));
+	const open = top();
+	await on.user.click(on.screen.getByRole("button", { name: "Cancel" }));
+	await waitFor(() => assert.ok(on.screen.queryByRole("textbox", { name: "Note on measure" }) === null));
+	assert.equal(top(), open);
+});
+
+it("says beside the buttons why an approval was refused, however long the plan", async () => {
+	const steps = Array.from({ length: 12 }, (_, at) => ({ id: `s${at}`, task: "Do a part" }));
+	const { page: on } = await opened("editor", steps);
+	await on.screen.findByText("Waiting for approval · 0 of 12 done");
+	await on.loaded();
+	const approve = on.screen.getByRole("button", { name: "Approve and run" });
+	on.calls.refuse(PlanKind.contract, "approve", new Error("No"));
+	await on.user.click(approve);
+	const shown = (await on.screen.findByRole("alert")).getBoundingClientRect();
+	const button = approve.getBoundingClientRect();
+	assert.ok(
+		shown.height > 0 && shown.bottom <= button.top && button.top - shown.bottom < 40,
+		`${shown.bottom}, ${button.top}`,
+	);
 });
 
 it("gives a reader the plan without controls", async () => {

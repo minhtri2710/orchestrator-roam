@@ -12,6 +12,7 @@
   was, only when the agent could not be told.
 - An approval that a restart of Pi cut off before the agent was told reaches it once Pi runs again.
 - Notes reach the agent once, also when you leave while they are on their way and send them again on coming back.
+- **Send notes** and **Approve and run** stay in place when a note's form opens or closes.
 - A goal you stop just as the agent is sent on stays stopped.
 - Goal mode goes on when you turn plan mode off while a plan waits for approval.
 - A goal marked complete in a separate part of the answer ends, instead of being audited again.
