@@ -117,7 +117,7 @@ it("folds the done steps together, open for as long as a person wants, and keeps
 	await on.screen.findByText("Running · 0 of 5 done");
 	for (const id of ["s1", "s2", "s3"]) await done(session, thing, id, `proof of ${id}`);
 	const fold = await on.screen.findByRole("button", { name: "3 done" });
-	const shown = () => [...document.querySelectorAll("li")].map(({ value }) => value);
+	const shown = () => [...document.querySelectorAll<HTMLLIElement>("ol > li")].map(({ value }) => value);
 	assert.deepEqual(shown(), [4, 5]);
 	await on.loaded();
 	await on.user.click(fold);
