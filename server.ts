@@ -60,7 +60,9 @@ async function tellLeft(id: string, approval: Approval, root: Ctx<PiRoamPrincipa
 	if (row !== undefined) {
 		const held = await root.get(PlanKind.contract, { workspace, thing: idOf(PlanKind, row)! });
 		const plan = withTicks(held, "read")!.plan.value as Plan;
-		if (plan.rev === rev && plan.phase === "execute" && plan.steps.every(({ status }) => status !== "done"))
+		// Read after the plan: an approval saved meanwhile has put its own entry in place of this one, and tells it.
+		const there = (await root.get(Untold, {})).approvals.value[id] !== undefined;
+		if (there && plan.rev === rev && plan.phase === "execute" && plan.steps.every(({ status }) => status !== "done"))
 			await sendAs({ person, name }, workspace, id, approvedText(plan), root);
 	}
 	await (await root.get(Untold, {})).drop({ id }, root);
@@ -87,6 +89,8 @@ export default defineFacet((host) => {
 	});
 	/** The notes on their way to an agent, by plan: a second send waits for them, then finds none left. */
 	const sending = new Map<PlanId, Promise<unknown>>();
+	/** The approvals being saved, by plan: the next waits, so that only the one that is saved has an entry. */
+	const saving = new Map<PlanId, Promise<unknown>>();
 	thingServer(host, PlanKind, {
 		values: [PlanValue],
 		implement: ({ thing, workspace, caller, self }) => {
@@ -95,15 +99,18 @@ export default defineFacet((host) => {
 			const place = self.get(WorkspaceKindOf, { workspace }).kind;
 			const runtime = self.registry(ServerRuntime);
 			const untold = self.get(Untold, {});
+			const moved = (plan: typeof stored.value.value, move: (plan: Plan) => Plan) => {
+				try {
+					// A plain copy: the moves share parts of the plan, which a live draft may not outlive.
+					return move(JSON.parse(JSON.stringify(plan)) as Plan);
+				} catch (error) {
+					throw invalid("args", `orchestrator: ${(error as Error).message}`);
+				}
+			};
 			const change = async (move: (plan: Plan) => Plan, ctx: Parameters<typeof stored.update>[1]) => {
 				let next = NO_PLAN;
 				await stored.update((plan) => {
-					try {
-						// A plain copy: the moves share parts of the plan, which a live draft may not outlive.
-						next = move(JSON.parse(JSON.stringify(plan)) as Plan);
-					} catch (error) {
-						throw invalid("args", `orchestrator: ${(error as Error).message}`);
-					}
+					next = moved(plan, move);
 					return next;
 				}, ctx);
 				return next;
@@ -172,14 +179,23 @@ export default defineFacet((host) => {
 					const { by, send } = await sender(ctx);
 					const id = uuidv7();
 					const drop = () => runtime.value.host.root((root) => untold.drop({ id }, root), BACKGROUND_CONTEXT);
-					await untold.put({ id, approval: { plan: thing, workspace, rev, ...by } }, ctx);
 					let on = true;
-					const plan = await change((now) => {
-						on = now.on;
-						return approvePlan(now, rev);
-					}, ctx).catch(async (error) => {
-						await drop();
-						throw error;
+					const save = async () => {
+						// Before the entry: a press that approves nothing must leave none.
+						moved(stored.value.value, (now) => approvePlan(now, rev));
+						await untold.put({ id, approval: { plan: thing, workspace, rev, ...by } }, ctx);
+						return change((now) => {
+							on = now.on;
+							return approvePlan(now, rev);
+						}, ctx).catch(async (error) => {
+							await drop();
+							throw error;
+						});
+					};
+					const mine = (saving.get(thing) ?? Promise.resolve()).catch(() => {}).then(save);
+					saving.set(thing, mine);
+					const plan = await mine.finally(() => {
+						if (saving.get(thing) === mine) saving.delete(thing);
 					});
 					try {
 						await send(approvedText(plan), id);

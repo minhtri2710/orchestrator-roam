@@ -10,7 +10,8 @@
   worker for that.
 - Closing the page while an approval is on its way no longer decides anything: it is taken back, with plan mode as it
   was, only when the agent could not be told.
-- An approval that a restart of Pi cut off before the agent was told reaches it once Pi runs again.
+- An approval that a restart of Pi cut off before the agent was told reaches it once Pi runs again,
+  and only once. A press of **Approve and run** that approved nothing is never told as an approval.
 - Notes reach the agent once, also when you leave while they are on their way and send them again on coming back.
 - **Send notes** and **Approve and run** stay in place when a note's form opens or closes.
 - A goal you stop just as the agent is sent on stays stopped.

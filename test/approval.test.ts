@@ -39,6 +39,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { PlanKind, SettingsKind } from "../contract.ts";
 import type { Plan } from "../src/plan.ts";
+import { Untold } from "../src/untold.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const T = "tools.beowulf__orchestrator__plan__";
@@ -246,6 +247,79 @@ for (const point of ["before", "after"] as const)
 		assert.equal((await answered(session, "Heard.")).split(APPROVED).length, 2);
 		assert.equal((await planWhen(session, "the plan", () => true)).phase, "execute");
 	});
+
+const heard = (session: SessionId) =>
+	as(async (ctx) => {
+		const { view } = withTicks(await mainOf(session, ctx), "read")!;
+		return (
+			JSON.stringify(await until(view, (now) => now !== null, within("the conversation", ctx))).split(APPROVED)
+				.length - 1
+		);
+	});
+/** The server stops as soon as one of `presses` calls a session or the approvals left untold; then it starts again. */
+async function cutOff(presses: () => Promise<unknown>[]): Promise<void> {
+	const reached = Promise.withResolvers<void>();
+	(t.host as { root: unknown }).root = () => {
+		reached.resolve();
+		return new Promise(() => {});
+	};
+	const pressed = Promise.all(presses().map((press) => press.catch(() => {})));
+	await Promise.race([reached.promise, pressed]);
+	await new Promise((done) => setTimeout(done, 300));
+	t = await t.restart(context);
+	await new Promise((done) => setTimeout(done, 2_000));
+}
+const approve = (session: SessionId) => as(async (ctx) => (await steering(session, ctx)).approve({ rev: 1 }, ctx));
+
+it("tells an approval once when two presses of it are cut off", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard.", "Twice."], false);
+	await answered(session, "Planned.");
+	await cutOff(() => [approve(session), approve(session)]);
+	assert.equal(await heard(session), 1);
+});
+
+it("tells no approval again when a later press of it is cut off", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard.", "Twice."], false);
+	await answered(session, "Planned.");
+	await approve(session);
+	await answered(session, "Heard.");
+	await cutOff(() => [approve(session)]);
+	assert.equal(await heard(session), 1);
+});
+
+it("tells no approval of a plan that ran by itself, when a press that was refused is cut off", async () => {
+	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard."], true);
+	await answered(session, "Planned.");
+	await cutOff(() => [approve(session)]);
+	assert.equal(await heard(session), 0);
+});
+
+it("tells no approval left of a plan that waits, changed, or has a step done", async () => {
+	const TWO = `${T}write({ goal: "G", steps: [{ id: "a", task: "One" }, { id: "b", task: "Two" }] })`;
+	const waits = await working([script(`return await ${WRITE}`), "Planned.", "Heard."], false);
+	await answered(waits, "Planned.");
+	const ran = [
+		`await ${WRITE}; return await ${WRITE}`,
+		`await ${TWO}; return await ${T}done({ step: "a", proof: "seen" })`,
+	];
+	const sessions = [waits];
+	for (const code of ran) {
+		const session = await working([script(code), "Planned.", "Heard."], true);
+		await answered(session, "Planned.");
+		sessions.push(session);
+	}
+	await t.host.root(async (ctx) => {
+		for (const workspace of sessions) {
+			const plan = await as((own) => thingIn(PlanKind, workspace, own));
+			const approval = { plan, workspace, rev: 1, person: owner.person, name: owner.name };
+			await (await ctx.get(Untold, {})).put({ id: uuidv7(), approval }, ctx);
+		}
+	}, context);
+	await cutOff(() => []);
+	assert.deepEqual(await Promise.all(sessions.map(heard)), [0, 0, 0]);
+	const left = await t.host.root(async (ctx) => (await ctx.get(Untold, {})).approvals.value, context);
+	assert.deepEqual(left, {});
+});
 
 it("takes back an approval that could not be sent, with plan mode as it was, and tells the next one", async () => {
 	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard."], false);

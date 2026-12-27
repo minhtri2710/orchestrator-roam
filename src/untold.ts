@@ -50,6 +50,9 @@ export function serveUntold(host: FacetHost<PiRoamPrincipal>): void {
 			approvals: self.derive([stored], ([{ approvals }]) => approvals),
 			put: async ({ id, approval }, ctx) => {
 				await stored.change((draft) => {
+					// One left of an approval that was never saved must not pass for this one.
+					for (const [other, { plan }] of Object.entries(draft.approvals))
+						if (plan === approval.plan) delete draft.approvals[other];
 					draft.approvals[id] = approval;
 				}, ctx);
 				return null;
