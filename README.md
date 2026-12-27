@@ -32,6 +32,8 @@ Plans, notes and goals are kept through a restart.
 - `/plan`, `/goal` and `/grill-me` write a request into your message for you to finish. The agent acts on it; they are
   not commands Pi runs itself.
 - The agent starts the subagent when its plan tells it to.
+- Once a new plan is written, every subagent started under the one before is held back from edits and from marking steps,
+  also a helper that does something else: the agent starts a new one. Shell commands are not held.
 - When Pi restarts just as notes are sent, they can stay in the plan though the agent got them. **Send notes** then sends
   them again.
 

@@ -176,40 +176,41 @@ it("reads the goal's mark also when it is a text block of its own", async () => 
 	assert.equal(audited, false);
 });
 
-it("takes no step from the subagent of an earlier plan", async () => {
-	await h.close(context);
-	h = await testHarness(server, { plugins: [ROOT, builtInPlugin("subagents")], settings: "agent thing" }, context);
-	const release = Promise.withResolvers<void>();
-	const main = [
-		call(`${WRITE}; return await tools.pi__subagents__tools__spawn({ name: "plan-1", task: "OLD_TASK" })`),
-		call(`return ${WRITE}`),
-		fauxAssistantMessage("Written anew."),
-	];
-	const old = [
-		call(
-			`const no = (error) => String(error); return [await ${T}done({ step: "a", proof: "old" }).catch(no), await ${T}replan({ reason: "old" }).catch(no)]`,
-		),
-		fauxAssistantMessage("Old report"),
-	];
-	let reported = false;
-	h.respond(
-		Array.from({ length: 8 }, () => async ({ messages }: { messages: readonly { role: string }[] }) => {
-			if (JSON.stringify(messages.find(({ role }) => role === "user")).includes("OLD_TASK")) {
-				await release.promise;
-				return old.shift();
-			}
-			reported ||= JSON.stringify(messages).includes("Old report");
-			return main.shift() ?? fauxAssistantMessage("Heard.");
-		}) as never,
-	);
-	await h.ask("go", context);
-	release.resolve();
-	for (let i = 0; i < 100 && !reported; i++) await new Promise((done) => setTimeout(done, 100));
-	assert.ok(reported);
-	h.respond([]);
-	const plan = (await read())!;
-	assert.deepEqual([plan.rev, plan.phase, plan.steps[0]?.status], [2, "execute", "running"]);
-});
+for (const name of ["plan-1", "runner"])
+	it(`takes no step from the subagent of an earlier plan, called ${name}`, async () => {
+		await h.close(context);
+		h = await testHarness(server, { plugins: [ROOT, builtInPlugin("subagents")], settings: "agent thing" }, context);
+		const release = Promise.withResolvers<void>();
+		const main = [
+			call(`${WRITE}; return await tools.pi__subagents__tools__spawn({ name: "${name}", task: "OLD_TASK" })`),
+			call(`return ${WRITE}`),
+			fauxAssistantMessage("Written anew."),
+		];
+		const old = [
+			call(
+				`const no = (error) => String(error); return [await ${T}done({ step: "a", proof: "old" }).catch(no), await ${T}replan({ reason: "old" }).catch(no)]`,
+			),
+			fauxAssistantMessage("Old report"),
+		];
+		let reported = false;
+		h.respond(
+			Array.from({ length: 8 }, () => async ({ messages }: { messages: readonly { role: string }[] }) => {
+				if (JSON.stringify(messages.find(({ role }) => role === "user")).includes("OLD_TASK")) {
+					await release.promise;
+					return old.shift();
+				}
+				reported ||= JSON.stringify(messages).includes("Old report");
+				return main.shift() ?? fauxAssistantMessage("Heard.");
+			}) as never,
+		);
+		await h.ask("go", context);
+		release.resolve();
+		for (let i = 0; i < 100 && !reported; i++) await new Promise((done) => setTimeout(done, 100));
+		assert.ok(reported);
+		h.respond([]);
+		const plan = (await read())!;
+		assert.deepEqual([plan.rev, plan.phase, plan.steps[0]?.status], [2, "execute", "running"]);
+	});
 
 it("makes one plan for a goal and a plan written at once", async () => {
 	await script(`await Promise.all([${T}goal({ task: "ship it" }), ${T}write({ goal: "G", steps: ${STEPS} })])`);
@@ -240,11 +241,15 @@ for (const [state, finish] of [
 			const location = { machine, folder: ids.folder(folder) };
 			h = await testHarness(server, { plugins, settings: "agent thing", location }, context);
 			const release = Promise.withResolvers<void>();
-			const names = ["plan-1", "plan-2", "helper", "plan-9"];
+			const names = ["plan-1", "runner", "plan-2", "helper", "plan-9"];
 			const said = new Map<string, string>();
 			const spawn = (name: string) =>
 				`await tools.pi__subagents__tools__spawn({ name: "${name}", task: "TASK ${name}." });`;
-			const main = [call(`${WRITE}; ${spawn("plan-1")} ${WRITE}; ${names.slice(1).map(spawn).join("")} ${finish}`)];
+			const main = [
+				call(
+					`${WRITE}; ${names.slice(0, 2).map(spawn).join("")} ${WRITE}; ${names.slice(2).map(spawn).join("")} ${finish}`,
+				),
+			];
 			h.respond(
 				Array.from({ length: 30 }, () => async ({ messages }: { messages: readonly { role: string }[] }) => {
 					const name = /TASK ([\w-]+)\./.exec(JSON.stringify(messages.find(({ role }) => role === "user")))?.[1];
@@ -261,7 +266,8 @@ for (const [state, finish] of [
 			await h.ask("go", context);
 			release.resolve();
 			for (let i = 0; i < 100 && said.size < names.length; i++) await new Promise((done) => setTimeout(done, 50));
-			assert.match(said.get("plan-1") ?? "", /new plan replaced .*stop, and report/);
+			for (const name of names.slice(0, 2))
+				assert.match(said.get(name) ?? "", /new plan replaced .*stop, and report/);
 			assert.deepEqual((await readdir(folder)).sort(), ["helper.txt", "plan-2.txt", "plan-9.txt"]);
 		} finally {
 			await rm(folder, { recursive: true, force: true });
