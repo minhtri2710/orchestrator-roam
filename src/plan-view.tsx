@@ -107,9 +107,9 @@ export function PlanScreen({ held }: Props) {
 			</Stack>
 			{/* Below what scrolls: a note's form that closes doesn't move them under the pointer. */}
 			{steer && (noted || waiting || action.error !== undefined) && (
-				<Stack gap="small" style={{ padding: PADDING }}>
+				<Stack align="stretch" gap="small" style={{ alignSelf: "stretch", padding: PADDING }}>
 					<ErrorLine text={action.error} />
-					<Stack direction="row" gap="small" style={{ alignSelf: "stretch" }}>
+					<Stack direction="row" gap="small">
 						{/* Each at its own end: neither ever takes the other's place. */}
 						{waiting && (
 							<Button onClick={press((ctx) => steer.approve({ rev: plan.rev }, ctx))} pending={action.pending}>

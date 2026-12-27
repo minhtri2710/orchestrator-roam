@@ -163,6 +163,25 @@ for (const gap of GAPS)
 		);
 	});
 
+for (const phone of [false, true])
+	it(`keeps Send notes in its own place without Approve, ${phone ? "on a phone" : "on a desktop"}`, async () => {
+		const { page: on } = await opened("editor");
+		if (phone) await on.setViewport({ width: 390, height: 844, phone });
+		await noted(on);
+		const place = left(on, "Send notes");
+		const approve = on.screen.getByRole("button", { name: "Approve and run" }).getBoundingClientRect();
+		await on.user.click(on.screen.getByRole("button", { name: "Send notes" }));
+		await waitFor(() => assert.equal(on.screen.queryByRole("button", { name: "Send notes" }), null));
+		await settled();
+		await on.loaded();
+		await on.user.click(on.screen.getByRole("button", { name: "Approve and run" }));
+		await on.screen.findByText("Running · 0 of 2 done");
+		await settled();
+		await noted(on);
+		assert.equal(left(on, "Send notes"), place);
+		assert.ok(place >= approve.right, `${place} beside ${approve.right}`);
+	});
+
 it("does not open a note's form again by a second Enter on Cancel", async () => {
 	const { page: on } = await opened("editor");
 	await on.user.click((await on.screen.findAllByRole("button", { name: "Add note" }))[0]!);
