@@ -31,6 +31,8 @@ Plans, notes and goals are kept through a restart.
 - 1 to 30 steps in a plan; one plan at a time in a session.
 - `/plan`, `/goal` and `/grill-me` write a request into your message for you to finish. The agent acts on it; they are
   not commands Pi runs itself.
+- Goal mode does not wait for you when a swarm or a teamwork project waits for your approval: the agent is sent on
+  meanwhile.
 - The agent starts the subagent when its plan tells it to.
 - Once a new plan is written, every subagent started under the one before is held back from edits and from marking steps,
   also a helper that does something else: the agent starts a new one. Shell commands are not held.

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type IdOf, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	builtInPlugin,
@@ -19,6 +20,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall, ROOT_CONVERSATION_ID } from "@earendil-works/pi-roam/v1/worker";
+import { stopConversation } from "@earendil-works/pi-roam/v1/worker/sessions";
 import { SettingsKind } from "../contract.ts";
 import { GOAL_MAX_ROUNDS, type Plan } from "../src/plan.ts";
 
@@ -159,6 +161,53 @@ it("ends the goal when a person stops the run", async () => {
 	await stopped;
 	await asked;
 	assert.equal((await read())!.until, null);
+});
+
+it("keeps the goal ended when the worker closes right after a person's Stop", async () => {
+	const started = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	h.respond([
+		call(`return await ${T}goal({ task: "ship it" })`),
+		async () => {
+			started.resolve();
+			await release.promise;
+			return fauxAssistantMessage("Not yet.");
+		},
+	]);
+	const asked = h.ask("/goal ship it", context).catch(() => {});
+	await started.promise;
+	const stopping = stopConversation(await h.harness(context), conversationKey(ROOT_CONVERSATION_ID), context);
+	release.resolve();
+	await stopping.catch(() => {});
+	await h.restart(context);
+	await asked;
+	const seen: string[] = [];
+	h.respond(
+		Array.from({ length: 5 }, () => ({ messages }: { messages: readonly unknown[] }) => {
+			seen.push(JSON.stringify(messages.at(-1)));
+			return fauxAssistantMessage("An answer.");
+		}) as never,
+	);
+	await h.ask("Another thing", context);
+	assert.deepEqual(
+		seen.filter((text) => text.includes("goal audit")),
+		[],
+	);
+	assert.equal(h.sections().has("goal_mode"), false);
+	assert.equal((await read())!.until, null);
+
+	// A goal set after the Stop is a new one.
+	let audits = 0;
+	h.respond([
+		call(`return await ${T}goal({ task: "ship more" })`),
+		fauxAssistantMessage("Not yet."),
+		() => {
+			audits++;
+			return fauxAssistantMessage("GOAL_COMPLETE");
+		},
+	] as never);
+	await h.ask("/goal ship more", context);
+	assert.equal(audits, 1);
 });
 
 it("reads the goal's mark also when it is a text block of its own", async () => {

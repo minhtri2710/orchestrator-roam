@@ -7,6 +7,7 @@ import {
 	nul,
 	obj,
 	type PiRoamPrincipal,
+	reportError,
 	type Self,
 	str,
 	union,
@@ -36,6 +37,7 @@ import {
 	Shows,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { StopsDoc } from "@earendil-works/pi-roam/v1/worker/sessions";
 import {
 	FIRST_SETTINGS,
 	GoalTask,
@@ -53,7 +55,7 @@ import { levelModel, unused } from "./src/levels.ts";
 import { SUBAGENTS } from "./src/names.ts";
 import { GOAL_MAX_ROUNDS, heldBack, type Plan } from "./src/plan.ts";
 import { goalAudit, goalMark, goalSection, nextFor, planSection } from "./src/prompts.ts";
-import { StartedDoc } from "./src/session-docs.ts";
+import { GoalDoc, StartedDoc } from "./src/session-docs.ts";
 
 export default defineFacet((host) => {
 	contribute(host, orchestratorPlugin.id("agent"), (self) => {
@@ -61,7 +63,9 @@ export default defineFacet((host) => {
 		const hooks = [gate(live), goalLoop(live)];
 		const prompt = [
 			section("plan_mode", ({ conversationId }) => live.mainText(conversationId, planSection)),
-			section("goal_mode", ({ conversationId }) => live.mainText(conversationId, goalSection)),
+			section("goal_mode", async ({ conversationId, read }, context) =>
+				(await live.goalStopped(read, context)) ? undefined : live.mainText(conversationId, goalSection),
+			),
 		];
 		thingHarness(self, SettingsKind, (things) => {
 			live.settings = things.at(-1);
@@ -76,6 +80,14 @@ export default defineFacet((host) => {
 				instructions: INSTRUCTIONS,
 				tools: planTools(live, objects),
 				...(live.held === undefined ? {} : { hooks, prompt }),
+				// A Stop whose worker closed before it ended the goal.
+				effect: async (h, context) => {
+					await live.endStoppedGoal(h, context).catch((error) => {
+						// The next request finds it too.
+						if (context.abortSignal?.aborted !== true)
+							reportError("orchestrator: ending a goal a person stopped", error, context);
+					});
+				},
 			};
 		});
 	});
@@ -152,6 +164,27 @@ class Live {
 		return open.durable;
 	}
 
+	/** Keeps goal `task` with the Stops conversation `id` had by now. */
+	async goalSet(task: string | null, id: ConversationId, context: Context): Promise<void> {
+		await this.#durable.commit(async (tx) => {
+			const goal = task === null ? null : { task, conversation: id, stops: (await tx.doc(StopsDoc, id)).count };
+			(await tx.doc(GoalDoc)).goal = goal;
+		}, context);
+	}
+
+	/** Whether a person stopped the conversation since the goal there now was set. */
+	async goalStopped(read: Pick<DocumentReader, "snapshot">, context: Context): Promise<boolean> {
+		const goal = (await read.snapshot(GoalDoc, context))?.goal;
+		if (goal == null || goal.task !== this.plan?.until?.task) return false;
+		return ((await read.snapshot(StopsDoc, goal.conversation, context))?.count ?? 0) > goal.stops;
+	}
+
+	async endStoppedGoal(read: Pick<DocumentReader, "snapshot">, context: Context): Promise<boolean> {
+		if (!(await this.goalStopped(read, context))) return false;
+		await this.act((plan, ctx) => plan.setGoal({ task: null, rounds: 0 }, ctx), context);
+		return true;
+	}
+
 	/** Refuses the subagent of an earlier plan, whose steps may have the same ids. */
 	async notStale(id: ConversationId, read: DocumentReader, context: Context): Promise<void> {
 		const rev = await this.planOf(id, read, context);
@@ -203,6 +236,7 @@ function goalLoop(live: Live) {
 		onYield: async (answer, api, context) => {
 			const { plan } = live;
 			if (plan?.until == null || !live.isMain(api.conversationId)) return undefined;
+			if (await live.endStoppedGoal(api, context)) return undefined;
 			const text = answer.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
 			const mark = goalMark(text);
 			if (mark === "blocked") return undefined;
@@ -326,8 +360,10 @@ function planTools(live: Live, { here, given }: SessionObjects) {
 				"End your reply with GOAL_COMPLETE, or GOAL_BLOCKED when only the person can help, alone on its last line.",
 			parameters: obj({ task: union([GoalTask, nul()]) }),
 			structuredOutputSchema: obj({ goal: union([str(), nul()]) }),
-			execute: async ({ task }, _api, context) => {
+			execute: async ({ task }, api, context) => {
 				const thing = await ensured(context);
+				// First: a Stop from here on ends this goal.
+				await live.goalSet(task, api.conversationId, context);
 				await chord(async (ctx) => (await working(thing, ctx)).setGoal({ task, rounds: 0 }, ctx), context);
 				return answered({ goal: task });
 			},

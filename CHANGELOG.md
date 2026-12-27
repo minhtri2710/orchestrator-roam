@@ -16,6 +16,8 @@
   A restart of Pi in that moment can still leave them in the plan: see the README's limits.
 - **Send notes** and **Approve and run** stay in place when a note's form opens or closes.
 - A goal you stop just as the agent is sent on stays stopped.
+- A Stop ends the goal also when Pi closes the session's worker right after it. The next message had started the audits
+  again.
 - Goal mode goes on when you turn plan mode off while a plan waits for approval.
 - A goal marked complete in a separate part of the answer ends, instead of being audited again.
 - A subagent still at work on an earlier plan can no longer mark steps of the new one done, or drop it.
