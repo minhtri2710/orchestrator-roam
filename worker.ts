@@ -255,6 +255,8 @@ function planTools(live: Live, { here, given }: SessionObjects) {
 			structuredOutputSchema: Next,
 			execute: async (step, api, context) => {
 				live.notStale(api.conversationId);
+				if (live.plan?.phase === "execute" && live.plan.executor !== null && live.isMain(api.conversationId))
+					throw new Error("A subagent runs this plan and marks its steps done: send it a message to go on");
 				return answer(await live.act((plan, ctx) => plan.done(step, ctx), context));
 			},
 		}),

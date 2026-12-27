@@ -360,6 +360,22 @@ it("gives the plan to a subagent on the chosen model, holds the main agent's edi
 	assert.ok(existsSync(join(folder, "made.txt")));
 });
 
+it("lets only the subagent that runs a plan mark its steps done", async () => {
+	const session = await working(
+		[
+			script(
+				`await ${WRITE}; return await ${T}done({ step: "a", proof: "mine" }).then(() => "marked", (error) => "refused: " + error.message)`,
+			),
+			"Tried.",
+		],
+		true,
+		["Unused."],
+	);
+	assert.match(await answered(session, "Tried."), /refused: [^"]*subagent/);
+	const { phase, steps } = await planWhen(session, "the plan", () => true);
+	assert.deepEqual([phase, steps[0]?.status], ["execute", "running"]);
+});
+
 it("sends a goal on again once a person turned plan mode off", async () => {
 	const session = await working(
 		[

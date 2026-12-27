@@ -16,6 +16,7 @@
 - Goal mode goes on when you turn plan mode off while a plan waits for approval.
 - A goal marked complete in a separate part of the answer ends, instead of being audited again.
 - A subagent still at work on an earlier plan can no longer mark steps of the new one done, or drop it.
+- While a subagent runs a plan, the main agent can no longer mark its steps done.
 - A goal and a plan that the agent sets at the same moment land in one plan, not two.
 - A first plan that is refused no longer leaves plan mode on, with edits held back.
 - An edit held back during the review says to write a new plan, not to send the change to a subagent that can't edit.
