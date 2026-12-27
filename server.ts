@@ -1,11 +1,17 @@
 import {
 	BACKGROUND_CONTEXT,
+	type Ctx,
 	callerKeyOf,
+	contribute,
 	defineFacet,
 	idOf,
 	invalid,
+	isChordError,
+	type PiRoamPrincipal,
+	reportError,
 	ThingsList,
 	until,
+	uuidv7,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Gives, ServerRuntime, thingServer, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
@@ -25,7 +31,8 @@ import {
 	writePlan,
 } from "./src/plan.ts";
 import { nextFor, notesMessage } from "./src/prompts.ts";
-import { sessionSend } from "./src/send.ts";
+import { sendAs, sessionSend } from "./src/send.ts";
+import { type Approval, serveUntold, Untold } from "./src/untold.ts";
 
 const PlanValue = orchestratorPlugin.thingValue(PlanKind, "state", { version: 1, schema: PlanState, empty: NO_PLAN });
 const SettingsValue = orchestratorPlugin.thingValue(SettingsKind, "choices", {
@@ -35,7 +42,49 @@ const SettingsValue = orchestratorPlugin.thingValue(SettingsKind, "choices", {
 	migrate: (old) => old as Settings,
 });
 
+const approvedText = (plan: Plan) => `[plan approved] ${nextFor(plan)}`;
+
+/** Tells an approval that a server left untold when it stopped, unless it was never saved or the plan moved on. */
+async function tellLeft(id: string, approval: Approval, root: Ctx<PiRoamPrincipal>): Promise<void> {
+	const { workspace, rev, person, name } = approval;
+	const rowsOf = async () => {
+		const { list } = await root.get(ThingsList, { workspace, kind: PlanKind.name, from: "" });
+		return (await until(list, () => true, root)).rows;
+	};
+	const rows = await rowsOf().catch((error) => {
+		// Its session was removed.
+		if (isChordError(error, "forbidden")) return [];
+		throw error;
+	});
+	const row = rows.find(({ thing }) => thing === approval.plan);
+	if (row !== undefined) {
+		const held = await root.get(PlanKind.contract, { workspace, thing: idOf(PlanKind, row)! });
+		const plan = withTicks(held, "read")!.plan.value as Plan;
+		if (plan.rev === rev && plan.phase === "execute" && plan.steps.every(({ status }) => status !== "done"))
+			await sendAs({ person, name }, workspace, id, approvedText(plan), root);
+	}
+	await (await root.get(Untold, {})).drop({ id }, root);
+}
+
 export default defineFacet((host) => {
+	serveUntold(host);
+	contribute(host, orchestratorPlugin.id("tell-left"), (self) => {
+		const runtime = self.registry(ServerRuntime);
+		self.onLive(async (live) => {
+			await runtime.value.host.root(async (root) => {
+				const left = Object.entries((await root.get(Untold, {})).approvals.value);
+				await Promise.all(
+					left.map(([id, approval]) =>
+						tellLeft(id, approval, root).catch((error) => {
+							// It stays there for the next start.
+							if (live.abortSignal?.aborted !== true)
+								reportError("orchestrator: telling an approval left by a stopped server", error, live);
+						}),
+					),
+				);
+			}, live);
+		});
+	});
 	thingServer(host, PlanKind, {
 		values: [PlanValue],
 		implement: ({ thing, workspace, caller, self }) => {
@@ -43,6 +92,7 @@ export default defineFacet((host) => {
 			const given = self.get(Gives, { workspace, callerKey: callerKeyOf(caller) }).answers;
 			const place = self.get(WorkspaceKindOf, { workspace }).kind;
 			const runtime = self.registry(ServerRuntime);
+			const untold = self.get(Untold, {});
 			const change = async (move: (plan: Plan) => Plan, ctx: Parameters<typeof stored.update>[1]) => {
 				let next = NO_PLAN;
 				await stored.update((plan) => {
@@ -92,7 +142,7 @@ export default defineFacet((host) => {
 					return null;
 				},
 				sendNotes: async ({ rev }, ctx) => {
-					const send = await sender(ctx);
+					const { send } = await sender(ctx);
 					const plan = await change((now) => {
 						if (now.rev !== rev) throw new Error("The plan changed since you read it");
 						return now;
@@ -104,22 +154,30 @@ export default defineFacet((host) => {
 					return null;
 				},
 				approve: async ({ rev }, ctx) => {
-					const send = await sender(ctx);
+					const { by, send } = await sender(ctx);
+					const id = uuidv7();
+					const drop = () => runtime.value.host.root((root) => untold.drop({ id }, root), BACKGROUND_CONTEXT);
+					await untold.put({ id, approval: { plan: thing, workspace, rev, ...by } }, ctx);
 					let on = true;
 					const plan = await change((now) => {
 						on = now.on;
 						return approvePlan(now, rev);
-					}, ctx);
+					}, ctx).catch(async (error) => {
+						await drop();
+						throw error;
+					});
 					try {
-						await send(`[plan approved] ${nextFor(plan)}`);
+						await send(approvedText(plan), id);
 					} catch (error) {
 						// The agent heard nothing, so the button must stay.
 						await runtime.value.host.root(
 							(root) => change((now) => unapprovePlan(now, rev, on), root),
 							BACKGROUND_CONTEXT,
 						);
+						await drop();
 						throw error;
 					}
+					await drop();
 					return null;
 				},
 				stopGoal: async (_args, ctx) => {

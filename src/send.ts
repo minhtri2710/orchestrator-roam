@@ -7,6 +7,7 @@ import {
 	invalid,
 	isChordError,
 	type KindName,
+	type PersonId,
 	type PiRoamPrincipal,
 	sessionOf,
 	until,
@@ -41,27 +42,28 @@ export async function sessionSend({ host, workspace, thing, given, place }: Targ
 		throw forbidden("orchestrator: you may not send to this session's agent", {
 			message: messages.message("mayNotSend"),
 		});
-	return async (text: string) => {
-		const requestId = uuidv7();
+	const by = { person: principal.person, name: principal.name };
+	const send = async (text: string, requestId: string = uuidv7()) => {
 		// Not on the caller's context: one who leaves meanwhile can't tell whether it was heard.
-		const sent = () =>
-			host.root(
-				async (root) =>
-					(await root.get(SessionControl, { session })).send(
-						{
-							text,
-							author: { kind: "person", person: principal.person, name: principal.name },
-							requestId,
-							whenBusy: "followUp",
-						},
-						root,
-					),
-				BACKGROUND_CONTEXT,
-			);
+		const sent = () => host.root((root) => sendAs(by, workspace, requestId, text, root), BACKGROUND_CONTEXT);
 		return sent().catch((error) => {
 			// Nor does a link that dropped tell. Sent again, a message that was heard is dropped as a repeat.
 			if (isChordError(error) && error.code === "unavailable") return sent();
 			throw error;
 		});
 	};
+	return { by, send };
 }
+
+/** Sends `text` to the agent of session `workspace` as the message of `by`; a repeat of `requestId` is dropped. */
+export const sendAs = async (
+	by: { readonly person: PersonId; readonly name: string },
+	workspace: WorkspaceId,
+	requestId: string,
+	text: string,
+	root: Ctx<PiRoamPrincipal>,
+) =>
+	(await root.get(SessionControl, { session: sessionOf(workspace) })).send(
+		{ text, author: { kind: "person", ...by }, requestId, whenBusy: "followUp" },
+		root,
+	);

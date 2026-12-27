@@ -226,6 +226,27 @@ it("keeps an approval whose answer was lost with the worker's link, and tells it
 	assert.deepEqual([(await planWhen(session, "the plan", () => true)).phase, sends], ["execute", 2]);
 });
 
+for (const point of ["before", "after"] as const)
+	it(`tells the agent once of an approval that a restart cut off right ${point} the send`, async () => {
+		const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard.", "Twice."], false);
+		await answered(session, "Planned.");
+		const reached = Promise.withResolvers<void>();
+		sendsThrough(async (send) => {
+			if (point === "after") await send();
+			reached.resolve();
+			await new Promise(() => {});
+		});
+		const approving = as(async (ctx) => (await steering(session, ctx)).approve({ rev: 1 }, ctx)).catch(() => {});
+		await reached.promise;
+		t = await t.restart(context);
+		await approving;
+		assert.equal((await answered(session, "Heard.")).split(APPROVED).length, 2);
+		t = await t.restart(context);
+		await new Promise((done) => setTimeout(done, 2_000));
+		assert.equal((await answered(session, "Heard.")).split(APPROVED).length, 2);
+		assert.equal((await planWhen(session, "the plan", () => true)).phase, "execute");
+	});
+
 it("takes back an approval that could not be sent, with plan mode as it was, and tells the next one", async () => {
 	const session = await working([script(`return await ${WRITE}`), "Planned.", "Heard."], false);
 	await answered(session, "Planned.");
