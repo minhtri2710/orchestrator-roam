@@ -22,6 +22,7 @@ export const messages = orchestratorPlugin.messages({
 		pending: "To do",
 		running: "Running",
 		done: "Done",
+		stepsDone: (count: number) => `${count} done`,
 		files: (list: string) => `Look in: ${list}`,
 		verify: (check: string) => `Check: ${check}`,
 		replanIf: (finding: string) => `Replan if: ${finding}`,

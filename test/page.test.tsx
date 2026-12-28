@@ -12,7 +12,7 @@ import { CommandSource } from "../src/commands.tsx";
 import type { StepInput } from "../src/plan.ts";
 import { PLAN_READ, PlanScreen } from "../src/plan-view.tsx";
 import { SETTINGS_READ, SettingsPart } from "../src/settings.tsx";
-import { done, talkedIn, written } from "./page.node.ts";
+import { agent, done, talkedIn, written } from "./page.node.ts";
 
 const NO_ROUTE = { value: undefined, inner: [], go: () => {}, replace: () => {} };
 const BUILT_INS = ["things", "transcript", "mentions", "preferences", "providers", "prompt"];
@@ -41,9 +41,13 @@ async function opened(as: "editor" | "viewer", steps: StepInput[] = STEPS) {
 			<Shown />
 		</div>,
 	);
+	await page.screen.findByText(/^Waiting for approval/);
+	await settled();
 	return { page, session, thing };
 }
 
+/** Longer than the buttons take no press after what they offer changed. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 900));
 const calls = (on: ComponentPage) => on.calls.log.map(({ method, args }) => [method, ...args]);
 
 it("shows the steps live, keeps a note, sends the notes and approves the plan shown", async () => {
@@ -60,11 +64,13 @@ it("shows the steps live, keeps a note, sends the notes and approves the plan sh
 	await on.screen.findByText("Your note: Cold start too");
 	// The note shows before its save is answered; only then does its form close, which moves the buttons below it.
 	await waitFor(() => assert.ok(on.screen.queryByRole("textbox", { name: "Note on measure" }) === null));
+	await settled();
 	await on.user.click(await on.screen.findByRole("button", { name: "Send notes" }));
 	await waitFor(() => assert.equal(calls(on).length, 2));
 	assert.deepEqual(calls(on).at(-1), ["sendNotes", { rev: 1 }]);
 	await waitFor(() => assert.ok(on.screen.queryByRole("button", { name: "Send notes" }) === null));
 	await on.loaded();
+	await settled();
 	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
 	await waitFor(() => assert.equal(calls(on).length, 3));
 	assert.deepEqual(calls(on).at(-1), ["approve", { rev: 1 }]);
@@ -72,9 +78,233 @@ it("shows the steps live, keeps a note, sends the notes and approves the plan sh
 	await on.screen.findByText("Running · 0 of 2 done");
 	await done(session, thing, "measure", "bench: 820 ms");
 	await on.screen.findByText("Running · 1 of 2 done");
+	assert.equal(on.screen.queryByText("Proof: bench: 820 ms"), null);
+	on.screen.getByText("Replan if: the disk is the limit");
+	await settled();
+	await on.user.click(on.screen.getByRole("button", { name: "1 done" }));
 	on.screen.getByText("Proof: bench: 820 ms");
+	on.screen.getByText("Check: npm run bench");
 	assert.ok(on.screen.queryByRole("button", { name: "Approve and run" }) === null);
 	assert.deepEqual(on.errors, []);
+});
+
+it("keeps a note being typed when its step gets done, and the step open while it has one", async () => {
+	const { page: on, session, thing } = await opened("editor");
+	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
+	await on.screen.findByText("Running · 0 of 2 done");
+	await on.loaded();
+	await on.user.click(on.screen.getAllByRole("button", { name: "Add note" })[0]!);
+	const box = on.screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Note on measure" });
+	await on.user.type(box, "Cold");
+	await done(session, thing, "measure", "bench: 820 ms");
+	await on.screen.findByText("Running · 1 of 2 done");
+	assert.equal(document.activeElement, box);
+	await on.user.type(box, " start");
+	await on.user.click(on.screen.getByRole("button", { name: "Save" }));
+	await on.screen.findByText("Your note: Cold start");
+	assert.equal(on.screen.queryByRole("button", { name: "1 done" }), null);
+	// Its note sent, the step goes under the fold.
+	await settled();
+	await on.user.click(await on.screen.findByRole("button", { name: "Send notes" }));
+	await on.screen.findByRole("button", { name: "1 done" });
+	assert.equal(on.screen.queryByText("Proof: bench: 820 ms"), null);
+});
+
+it("folds the done steps together, open for as long as a person wants, and keeps their numbers", async () => {
+	const steps = Array.from({ length: 5 }, (_, at) => ({ id: `s${at + 1}`, task: `Do part ${at + 1}` }));
+	const { page: on, session, thing } = await opened("editor", steps);
+	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
+	await on.screen.findByText("Running · 0 of 5 done");
+	for (const id of ["s1", "s2", "s3"]) await done(session, thing, id, `proof of ${id}`);
+	const fold = await on.screen.findByRole("button", { name: "3 done" });
+	const shown = () => [...document.querySelectorAll<HTMLLIElement>("ol > li")].map(({ value }) => value);
+	assert.deepEqual(shown(), [4, 5]);
+	await on.loaded();
+	await on.user.click(fold);
+	assert.deepEqual(shown(), [1, 2, 3, 4, 5]);
+	await done(session, thing, "s4", "proof of s4");
+	await on.screen.findByRole("button", { name: "4 done" });
+	for (const id of ["s1", "s2", "s3", "s4"]) on.screen.getByText(`Proof: proof of ${id}`);
+	// The keyboard goes on from the fold when a note's form closes and its step goes under it.
+	await on.user.click(on.screen.getAllByRole("button", { name: "Add note" })[0]!);
+	await on.user.click(on.screen.getByRole("button", { name: "3 done" }));
+	assert.deepEqual(shown(), [1, 5]);
+	on.screen.getByRole("button", { name: "Cancel" }).focus();
+	await on.user.keyboard("{Enter}");
+	await waitFor(() => assert.deepEqual(shown(), [5]));
+	assert.equal(document.activeElement?.textContent, "4 done");
+});
+
+it("keeps a phone's page as wide as the screen with the longest step id", async () => {
+	const id = "a".repeat(48);
+	const { page: on, session, thing } = await opened("editor", [{ id, task: "Measure" }, STEPS[1]!]);
+	await on.setViewport({ width: 390, height: 844, phone: true });
+	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
+	await on.screen.findByText("Running · 0 of 2 done");
+	await done(session, thing, id, "bench: 820 ms");
+	const fold = await on.screen.findByRole("button", { name: "1 done" });
+	const fits = () => {
+		for (const one of document.querySelectorAll("li, button, [role=switch], h2"))
+			assert.ok(one.getBoundingClientRect().right <= 390, one.textContent ?? "");
+		assert.ok(document.documentElement.scrollWidth <= 390);
+	};
+	fits();
+	await on.loaded();
+	await on.user.click(fold);
+	on.screen.getByText("Proof: bench: 820 ms");
+	fits();
+});
+
+for (const phone of [false, true])
+	it(`ends goal mode while the agent keeps changing the plan, ${phone ? "on a phone" : "on a desktop"}`, async () => {
+		const { page: on, session, thing } = await opened("editor");
+		if (phone) await on.setViewport({ width: 390, height: 844, phone });
+		await agent(session, thing, { task: "Start in a second" });
+		await on.user.mouse.move(await on.screen.findByRole("button", { name: "Stop" }));
+		for (let change = 0; change < 6; change++) {
+			await agent(session, thing, { goal: `Goal ${change}`, steps: STEPS });
+			await on.screen.findByText(`Goal ${change}`);
+			await after(200);
+		}
+		await agent(session, thing, { goal: "Last", steps: STEPS });
+		await on.screen.findByText("Last");
+		await on.user.mouse.down();
+		await on.user.mouse.up();
+		await waitFor(() => assert.deepEqual(calls(on), [["stopGoal", {}]]));
+		await on.loaded();
+	});
+
+it("takes no approval of a plan that only just changed", async () => {
+	const { page: on, session, thing } = await opened("editor");
+	const approve = on.screen.getByRole("button", { name: "Approve and run" });
+	await agent(session, thing, { goal: "Another", steps: STEPS });
+	await on.screen.findByText("Another");
+	approve.click();
+	await settled();
+	assert.deepEqual(calls(on), []);
+	await on.user.click(approve);
+	await waitFor(() => assert.deepEqual(calls(on), [["approve", { rev: 2 }]]));
+	await on.loaded();
+});
+
+const GAPS = [0, 60, 120, 250, 350, 500, 700];
+const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Presses the mouse twice where button `name` is, `gap` apart, whatever is there by then. */
+async function twice(on: ComponentPage, name: string, gap: number) {
+	await on.user.mouse.move(await on.screen.findByRole("button", { name }));
+	for (const wait of [gap, 0]) {
+		await on.user.mouse.down();
+		await on.user.mouse.up();
+		await after(wait);
+	}
+}
+
+/** Writes and saves a note on the first step. */
+async function noted(on: ComponentPage) {
+	await on.user.click((await on.screen.findAllByRole("button", { name: "Add note" }))[0]!);
+	await on.user.type(on.screen.getByRole("textbox", { name: "Note on measure" }), "Cold start too");
+	await on.user.click(on.screen.getByRole("button", { name: "Save" }));
+	await on.screen.findByRole("button", { name: "Send notes" });
+	await settled();
+	await on.loaded();
+}
+const left = (on: ComponentPage, name: string) => on.screen.getByRole("button", { name }).getBoundingClientRect().left;
+
+it("does not approve by a double press on Send notes, however far apart, and Approve keeps its place", async () => {
+	const { page: on } = await opened("editor");
+	const sent: string[] = [];
+	for (const gap of GAPS) {
+		await noted(on);
+		const place = left(on, "Approve and run");
+		await twice(on, "Send notes", gap);
+		await waitFor(() => assert.equal(on.screen.queryByRole("button", { name: "Send notes" }), null));
+		assert.equal(left(on, "Approve and run"), place);
+		await settled();
+		await on.loaded();
+		sent.push("note", "sendNotes");
+		assert.deepEqual(
+			calls(on).map(([method]) => method),
+			sent,
+			`${gap}`,
+		);
+	}
+	await on.user.click(on.screen.getByRole("button", { name: "Approve and run" }));
+	await on.screen.findByText("Running · 0 of 2 done");
+});
+
+for (const gap of GAPS)
+	it(`does not send notes by a double press on Approve and run, ${gap} ms apart`, async () => {
+		const { page: on } = await opened("editor");
+		await noted(on);
+		await twice(on, "Approve and run", gap);
+		await on.screen.findByText("Running · 0 of 2 done");
+		await settled();
+		assert.deepEqual(
+			calls(on).map(([method]) => method),
+			["note", "approve"],
+		);
+	});
+
+for (const phone of [false, true])
+	it(`keeps Send notes in its own place without Approve, ${phone ? "on a phone" : "on a desktop"}`, async () => {
+		const { page: on } = await opened("editor");
+		if (phone) await on.setViewport({ width: 390, height: 844, phone });
+		await noted(on);
+		const place = left(on, "Send notes");
+		const approve = on.screen.getByRole("button", { name: "Approve and run" }).getBoundingClientRect();
+		await on.user.click(on.screen.getByRole("button", { name: "Send notes" }));
+		await waitFor(() => assert.equal(on.screen.queryByRole("button", { name: "Send notes" }), null));
+		await settled();
+		await on.loaded();
+		await on.user.click(on.screen.getByRole("button", { name: "Approve and run" }));
+		await on.screen.findByText("Running · 0 of 2 done");
+		await settled();
+		await noted(on);
+		assert.equal(left(on, "Send notes"), place);
+		assert.ok(place >= approve.right, `${place} beside ${approve.right}`);
+	});
+
+it("does not open a note's form again by a second Enter on Cancel", async () => {
+	const { page: on } = await opened("editor");
+	await on.user.click((await on.screen.findAllByRole("button", { name: "Add note" }))[0]!);
+	on.screen.getByRole("button", { name: "Cancel" }).focus();
+	await on.user.keyboard("{Enter}");
+	await after(120);
+	await on.user.keyboard("{Enter}");
+	assert.equal(on.screen.queryByRole("textbox", { name: "Note on measure" }), null);
+	assert.equal(document.activeElement?.textContent, "Add note");
+});
+
+it("puts the keyboard on the plan's state once its button is gone", async () => {
+	const { page: on } = await opened("editor");
+	await on.screen.findByText("Waiting for approval · 0 of 2 done");
+	await on.loaded();
+	on.screen.getByRole("button", { name: "Approve and run" }).focus();
+	await on.user.keyboard("{Enter}");
+	await waitFor(() => assert.ok(on.screen.queryByRole("button", { name: "Approve and run" }) === null));
+	assert.equal(document.activeElement?.textContent, "Running · 0 of 2 done");
+});
+
+it("gives a finger 44 pixels, and a mouse the usual size", async () => {
+	const { page: on, session, thing } = await opened("editor");
+	await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
+	await done(session, thing, "measure", "bench: 820 ms");
+	await on.screen.findByRole("button", { name: "1 done" });
+	await on.loaded();
+	const heights = () =>
+		on.screen
+			.getAllByRole("button")
+			.map((one: HTMLElement): number => Math.round(one.getBoundingClientRect().height));
+	assert.ok(
+		heights().every((height: number) => height < 44),
+		heights().join(),
+	);
+	await on.setViewport({ width: 390, height: 844, phone: true });
+	assert.ok(
+		heights().every((height: number) => height >= 44),
+		heights().join(),
+	);
 });
 
 it("keeps Send notes in place when a note's form closes", async () => {
@@ -86,6 +316,7 @@ it("keeps Send notes in place when a note's form closes", async () => {
 	await on.user.click(on.screen.getByRole("button", { name: "Save" }));
 	await waitFor(() => assert.ok(on.screen.queryByRole("textbox", { name: "Note on measure" }) === null));
 	const top = () => on.screen.getByRole("button", { name: "Send notes" }).getBoundingClientRect().top;
+	await settled();
 	await on.user.click(on.screen.getByRole("button", { name: "Edit note" }));
 	const open = top();
 	await on.user.click(on.screen.getByRole("button", { name: "Cancel" }));

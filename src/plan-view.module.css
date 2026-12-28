@@ -1,0 +1,10 @@
+.notes {
+	margin-inline-start: auto;
+}
+
+/* The room a finger needs. */
+@media (pointer: coarse) {
+	.plan button:not([role="switch"]) {
+		min-block-size: 44px;
+	}
+}

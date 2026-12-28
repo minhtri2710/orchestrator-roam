@@ -53,6 +53,20 @@ export async function written(session: WorkspaceId, thing: PlanId, goal: string,
 	}, context);
 }
 
+/** The session's agent sets a goal, or writes its plan anew. */
+export async function agent(
+	workspace: WorkspaceId,
+	thing: PlanId,
+	...does: ({ task: string } | { goal: string; steps: StepInput[] })[]
+): Promise<void> {
+	await caseServer().host.root(async (ctx) => {
+		const plan = withTicks(await ctx.get(PlanKind.contract, { workspace, thing }), "work")!;
+		for (const one of does)
+			if ("task" in one) await plan.setGoal({ task: one.task, rounds: 0 }, ctx);
+			else await plan.write({ ...one, auto: false, executor: null }, ctx);
+	}, context);
+}
+
 /** The session's agent finishes a step. */
 export async function done(workspace: WorkspaceId, thing: PlanId, step: string, proof: string): Promise<void> {
 	await caseServer().host.root(async (ctx) => {
