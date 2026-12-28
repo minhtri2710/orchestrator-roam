@@ -118,10 +118,13 @@ it("folds the done steps together, open for as long as a person wants, and keeps
 	for (const id of ["s1", "s2", "s3"]) await done(session, thing, id, `proof of ${id}`);
 	const fold = await on.screen.findByRole("button", { name: "3 done" });
 	const shown = () => [...document.querySelectorAll<HTMLLIElement>("ol > li")].map(({ value }) => value);
+	const triangle = () => getComputedStyle(on.screen.getByText(/^\d+ done$/)).listStyleType;
 	assert.deepEqual(shown(), [4, 5]);
+	assert.equal(triangle(), "disclosure-closed");
 	await on.loaded();
 	await on.user.click(fold);
 	assert.deepEqual(shown(), [1, 2, 3, 4, 5]);
+	assert.equal(triangle(), "disclosure-open");
 	await done(session, thing, "s4", "proof of s4");
 	await on.screen.findByRole("button", { name: "4 done" });
 	for (const id of ["s1", "s2", "s3", "s4"]) on.screen.getByText(`Proof: proof of ${id}`);

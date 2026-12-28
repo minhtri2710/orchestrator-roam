@@ -109,7 +109,7 @@ export function PlanScreen({ held }: Props) {
 						</Text>
 						{folded.length > 0 && (
 							<Button aria-expanded={open} hierarchy="tertiary" onClick={() => setOpen(!open)} ref={fold}>
-								{t("stepsDone", folded.length)}
+								<span className={styles.fold}>{t("stepsDone", folded.length)}</span>
 							</Button>
 						)}
 						<ol style={{ margin: 0, paddingInlineStart: "1.5em" }}>

@@ -2,6 +2,16 @@
 	margin-inline-start: auto;
 }
 
+/* The triangle of a details element. */
+.fold {
+	display: list-item;
+	list-style: disclosure-closed inside;
+}
+
+[aria-expanded="true"] > .fold {
+	list-style-type: disclosure-open;
+}
+
 /* The room a finger needs. */
 @media (pointer: coarse) {
 	.plan button:not([role="switch"]) {

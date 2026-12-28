@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- The done steps are under one fold, as "16 done", so the running step is near the top. One with a note that is not sent
+- The done steps are under one fold with a triangle, as "16 done", so the running step is near the top. One with a note that is not sent
   yet stays outside it.
 - The keyboard goes on where it was: to the plan's state after **Approve and run** or **Send notes**, into a note's form
   and back to its button.
