@@ -7,6 +7,7 @@ import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/te
 import { useThing } from "@earendil-works/pi-roam/v1/web";
 import type { TextItem } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
+import { useState } from "react";
 import { type PlanId, PlanKind, SettingsKind } from "../contract.ts";
 import { CommandSource } from "../src/commands.tsx";
 import type { StepInput } from "../src/plan.ts";
@@ -173,6 +174,72 @@ for (const phone of [false, true])
 		await waitFor(() => assert.deepEqual(calls(on), [["stopGoal", {}]]));
 		await on.loaded();
 	});
+
+for (const width of [380, 1200])
+	for (const [role, name, call] of [
+		["button", "Stop", ["stopGoal", {}]],
+		["switch", /Plan mode/, ["setMode", { on: false }]],
+	] as const)
+		it(`changes nothing by a double press that opens the page under ${name}, ${width} wide`, async () => {
+			const { page: on, session, thing } = await opened("editor");
+			await on.setViewport({ width, height: 844, phone: false });
+			await agent(session, thing, { task: "Start in a second" });
+			const control = () => on.screen.findByRole(role, { name });
+			const { x, y, width: wide, height } = (await control()).getBoundingClientRect();
+			const at = { position: "fixed", left: x, top: y, width: wide, height } as const;
+			function Card() {
+				const [open, setOpen] = useState(false);
+				const hold = useThing(PlanKind, session, thing, PLAN_READ);
+				if (hold.kind !== "ready") return null;
+				return open ? (
+					<PlanScreen held={hold.held} route={NO_ROUTE} thing={thing} workspace={session} />
+				) : (
+					<button onClick={() => setOpen(true)} style={at} type="button">
+						Open the plan
+					</button>
+				);
+			}
+			for (const gap of [100, 250, 450]) {
+				on.render(<Card key={gap} />);
+				await on.user.mouse.move(await on.screen.findByRole("button", { name: "Open the plan" }));
+				for (const wait of [gap, 0]) {
+					await on.user.mouse.down();
+					await on.user.mouse.up();
+					await after(wait);
+				}
+				await settled();
+				assert.equal(JSON.stringify(calls(on)), "[]", `${gap}`);
+				const under = document.elementFromPoint(x + wide / 2, y + height / 2);
+				assert.equal((await control()).contains(under), true, "the control is under the pointer");
+				on.render(<Card key={`${gap} by keyboard`} />);
+				(await on.screen.findByRole("button", { name: "Open the plan" })).click();
+				(await control()).focus();
+				await on.user.keyboard("{Enter}");
+				await settled();
+				assert.equal(JSON.stringify(calls(on)), "[]", `${gap}, Enter`);
+			}
+			await on.user.mouse.down();
+			await on.user.mouse.up();
+			await waitFor(() => assert.deepEqual(calls(on), [call]));
+			await on.loaded();
+		});
+
+it("has the Plan mode row as wide as the plan below it", async () => {
+	const task = "Measure the start of every page ".repeat(12).trim();
+	const { page: on } = await opened("editor", [{ id: "measure", task }]);
+	for (const width of [380, 1200]) {
+		await on.setViewport({ width, height: 844, phone: false });
+		await after(100);
+		const row = on.screen
+			.getByRole("switch", { name: /Plan mode/ })
+			.closest("ul")!
+			.getBoundingClientRect();
+		const steps = document.querySelector("ol")!;
+		const column = steps.parentElement!.getBoundingClientRect();
+		assert.ok(steps.getBoundingClientRect().width > 300, "the plan is wide");
+		assert.deepEqual([row.left, row.right], [column.left + 16, column.right - 16], `${width}`);
+	}
+});
 
 it("takes no approval of a plan that only just changed", async () => {
 	const { page: on, session, thing } = await opened("editor");

@@ -8,6 +8,8 @@
   and back to its button.
 - A double press on **Send notes** no longer approves the plan: each button has a place of its own, and for 0.8 seconds
   after the buttons changed they take no press. Goal mode's **Stop** works however often the plan changes.
+- A double press on what opens the plan's page no longer stops goal mode or switches plan mode: for 0.8 seconds after the
+  page opens, **Stop** and **Plan mode** take no press.
 - On a touch screen the plan's buttons are at least 44 pixels high.
 - New: a level (easy, medium, hard) can run plans instead of a model. Its model comes from the Utils plugin's levels when
   a plan is written; without one the session's agent runs the plan.

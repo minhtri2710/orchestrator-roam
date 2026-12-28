@@ -53,6 +53,8 @@ export function PlanScreen({ held }: Props) {
 	const tooSoon = useTooSoon(`${noted} ${waiting}`);
 	// Only an approval is of a plan: nothing else waits when the agent writes a new one.
 	const unread = useTooSoon(String(plan.rev));
+	// The press that opened the page may be a double one: its second changes neither plan mode nor the goal.
+	const opening = useTooSoon("");
 	const press = (step: Parameters<typeof action.run>[0]) => (event: MouseEvent<HTMLElement>) => {
 		if (tooSoon(event)) return;
 		pressed.current = event.currentTarget;
@@ -78,19 +80,34 @@ export function PlanScreen({ held }: Props) {
 	return (
 		<Stack className={styles.plan} style={{ height: "100%" }}>
 			<Stack gap="medium" style={{ padding: PADDING, overflowY: "auto", flex: 1, minHeight: 0 }}>
-				<RowList>
-					<SwitchRow
-						checked={plan.on}
-						description={t("modeLine")}
-						label={t("mode")}
-						{...(steer && { onChange: (on: boolean) => void action.run((ctx) => steer.setMode({ on }, ctx)) })}
-					/>
-				</RowList>
+				{/* The switch doesn't say when it was pressed: a press too soon is stopped before it. */}
+				<div
+					onClickCapture={(event) => {
+						if (!opening(event)) return;
+						event.preventDefault();
+						event.stopPropagation();
+					}}
+					style={{ alignSelf: "stretch" }}
+				>
+					<RowList>
+						<SwitchRow
+							checked={plan.on}
+							description={t("modeLine")}
+							label={t("mode")}
+							{...(steer && { onChange: (on: boolean) => void action.run((ctx) => steer.setMode({ on }, ctx)) })}
+						/>
+					</RowList>
+				</div>
 				{plan.until && (
 					<Stack align="center" direction="row" gap="small">
 						<Text>{t("goalMode", plan.until.task, plan.until.rounds)}</Text>
 						{steer && (
-							<Button hierarchy="secondary" onClick={() => action.run((ctx) => steer.stopGoal({}, ctx))}>
+							<Button
+								hierarchy="secondary"
+								onClick={(event) => {
+									if (!opening(event)) void action.run((ctx) => steer.stopGoal({}, ctx));
+								}}
+							>
 								{t("stopGoal")}
 							</Button>
 						)}
