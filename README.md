@@ -38,7 +38,8 @@ Plans, notes and goals are kept through a restart.
   back only for the one that was given the old plan to carry out, known by its name (`plan-1`) or by the task the plan
   words for it. Started under another name and with other words, it can still edit; helpers always can.
 - When Pi restarts just as notes are sent, they can stay in the plan though the agent got them. **Send notes** then sends
-  them again.
+  them again. So does **Approve and run**, and the agent can also get them twice when you press **Send notes** while Pi,
+  just started, still tells it of an approval the restart cut off.
 
 ## Different from pi-orchestrator
 
