@@ -2,14 +2,16 @@
 
 ## [Unreleased]
 
-- The done steps are under one fold with a triangle, as "16 done", so the running step is near the top. One with a note that is not sent
-  yet stays outside it, and the fold then says "15 more done".
+- The done steps are under one fold with a triangle, as "16 done", so the running step is near the top. One with a note
+  that is not sent yet stays outside it, and the fold then says "15 more done".
 - The keyboard goes on where it was: to the plan's state after **Approve and run** or **Send notes**, into a note's form
   and back to its button.
 - A double press on **Send notes** no longer approves the plan: each button has a place of its own, and for 0.8 seconds
   after the buttons changed they take no press. Goal mode's **Stop** works however often the plan changes.
 - A double press on what opens the plan's page no longer stops goal mode or switches plan mode: for 0.8 seconds after the
   page opens, **Stop** and **Plan mode** take no press.
+- A double press on the fold only opens or closes it: for 0.8 seconds after that the fold, **Stop** and **Plan mode** take
+  no press. Its second press had undone the first, or switched plan mode when that came under the pointer.
 - On a touch screen the plan's buttons are at least 44 pixels high.
 - New: a level (easy, medium, hard) can run plans instead of a model. Its model comes from the Utils plugin's levels when
   a plan is written; without one the session's agent runs the plan.

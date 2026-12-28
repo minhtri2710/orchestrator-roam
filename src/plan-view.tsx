@@ -53,8 +53,10 @@ export function PlanScreen({ held }: Props) {
 	const tooSoon = useTooSoon(`${noted} ${waiting}`);
 	// Only an approval is of a plan: nothing else waits when the agent writes a new one.
 	const unread = useTooSoon(String(plan.rev));
-	// The press that opened the page may be a double one: its second changes neither plan mode nor the goal.
-	const opening = useTooSoon("");
+	const [open, setOpen] = useState(false);
+	// The press that opened the page or the fold may be a double one: its second changes neither plan mode, the goal nor
+	// the fold. A fold that closes can bring what is above it under the pointer.
+	const opening = useTooSoon(String(open));
 	const press = (step: Parameters<typeof action.run>[0]) => (event: MouseEvent<HTMLElement>) => {
 		if (tooSoon(event)) return;
 		pressed.current = event.currentTarget;
@@ -67,7 +69,6 @@ export function PlanScreen({ held }: Props) {
 		if (document.activeElement === document.body) state.current?.focus({ preventScroll: true });
 	});
 	const done = plan.steps.filter(({ status }) => status === "done").length;
-	const [open, setOpen] = useState(false);
 	// The notes being written. A new plan starts them over, also under the same step id.
 	const [drafts, setDrafts] = useState<Readonly<Record<string, string | undefined>>>({});
 	const keyOf = ({ id }: Step) => `${plan.rev}:${id}`;
@@ -125,7 +126,14 @@ export function PlanScreen({ held }: Props) {
 							{t("progress", t(PHASES[plan.phase]), done, plan.steps.length)}
 						</Text>
 						{folded.length > 0 && (
-							<Button aria-expanded={open} hierarchy="tertiary" onClick={() => setOpen(!open)} ref={fold}>
+							<Button
+								aria-expanded={open}
+								hierarchy="tertiary"
+								onClick={(event) => {
+									if (!opening(event)) setOpen(!open);
+								}}
+								ref={fold}
+							>
 								<span className={styles.fold}>
 									{t(folded.length < done ? "moreDone" : "stepsDone", folded.length)}
 								</span>

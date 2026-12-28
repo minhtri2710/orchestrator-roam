@@ -131,6 +131,7 @@ it("folds the done steps together, open for as long as a person wants, and keeps
 	for (const id of ["s1", "s2", "s3", "s4"]) on.screen.getByText(`Proof: proof of ${id}`);
 	// The keyboard goes on from the fold when a note's form closes and its step goes under it.
 	await on.user.click(on.screen.getAllByRole("button", { name: "Add note" })[0]!);
+	await settled();
 	await on.user.click(on.screen.getByRole("button", { name: "3 more done" }));
 	assert.deepEqual(shown(), [1, 5]);
 	on.screen.getByRole("button", { name: "Cancel" }).focus();
@@ -138,6 +139,57 @@ it("folds the done steps together, open for as long as a person wants, and keeps
 	await waitFor(() => assert.deepEqual(shown(), [5]));
 	assert.equal(document.activeElement?.textContent, "4 done");
 });
+
+for (const width of [380, 1200])
+	it(`only folds by a double press on the fold, also where Plan mode comes under the pointer, ${width} wide`, async () => {
+		const steps = Array.from({ length: 9 }, (_, at) => ({ id: `s${at + 1}`, task: `Do part ${at + 1}` }));
+		const { page: on, session, thing } = await opened("editor", steps);
+		await on.setViewport({ width, height: 844, phone: false });
+		await on.user.click(await on.screen.findByRole("button", { name: "Approve and run" }));
+		await on.screen.findByText("Running · 0 of 9 done");
+		for (const { id } of steps.slice(0, 8)) await done(session, thing, id, "proof");
+		const fold = await on.screen.findByRole("button", { name: "8 done" });
+		await on.loaded();
+		await settled();
+		const isOpen = () => fold.getAttribute("aria-expanded");
+		const scroller = document.querySelector("ol")!.parentElement!;
+		const row = on.screen.getByRole("switch", { name: /Plan mode/ }).closest("ul")!;
+		const before = calls(on);
+		for (const gap of [60, 250, 500]) {
+			await twice(on, "8 done", gap);
+			assert.equal(isOpen(), "true", `opens once, ${gap}`);
+			await settled();
+			// Folded, the page is too short to scroll: what is above the fold comes down to where it was.
+			const { top, height } = row.getBoundingClientRect();
+			const place = fold.getBoundingClientRect();
+			scroller.scrollTop += place.top + place.height / 2 - (top + height / 2);
+			const { left, top: at, width: wide, height: high } = fold.getBoundingClientRect();
+			await twice(on, "8 done", gap);
+			assert.equal(
+				row.contains(document.elementFromPoint(left + wide / 2, at + high / 2)),
+				true,
+				"Plan mode is there",
+			);
+			assert.equal(isOpen(), "false", `folds once, ${gap}`);
+			await settled();
+			assert.deepEqual(calls(on), before, `${gap}`);
+		}
+		fold.focus();
+		await on.user.keyboard("{Enter}");
+		await after(120);
+		await on.user.keyboard("{Enter}");
+		assert.equal(isOpen(), "true", "Enter");
+		await agent(session, thing, { task: "Go" });
+		const stop = await on.screen.findByRole("button", { name: "Stop" });
+		await settled();
+		await on.user.click(fold);
+		stop.click();
+		await settled();
+		assert.deepEqual(calls(on), before, "Stop");
+		stop.click();
+		await waitFor(() => assert.deepEqual(calls(on), [...before, ["stopGoal", {}]]));
+		await on.loaded();
+	});
 
 it("keeps a phone's page as wide as the screen with the longest step id", async () => {
 	const id = "a".repeat(48);
