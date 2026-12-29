@@ -296,6 +296,17 @@ it("has the Plan mode row as wide as the plan below it", async () => {
 	}
 });
 
+it("has the Plan mode row as wide as the page above a short plan", async () => {
+	const { page: on } = await opened("editor");
+	for (const width of [380, 1200]) {
+		await on.setViewport({ width, height: 844, phone: false });
+		await after(100);
+		const row = on.screen.getByRole("switch", { name: /Plan mode/ }).closest("ul")!;
+		const page = document.querySelector("ol")!.parentElement!.parentElement!;
+		assert.equal(row.getBoundingClientRect().width, page.clientWidth - 32, `${width}`);
+	}
+});
+
 it("takes no approval of a plan that only just changed", async () => {
 	const { page: on, session, thing } = await opened("editor");
 	const approve = on.screen.getByRole("button", { name: "Approve and run" });

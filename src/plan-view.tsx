@@ -83,7 +83,10 @@ export function PlanScreen({ held }: Props) {
 	const outcome = plan.outcome && t(plan.steps.length === 0 ? "dropped" : "reviewed", plan.outcome);
 	return (
 		<Stack className={styles.plan} style={{ height: "100%" }}>
-			<Stack gap="medium" style={{ padding: PADDING, overflowY: "auto", flex: 1, minHeight: 0 }}>
+			<Stack
+				gap="medium"
+				style={{ alignSelf: "stretch", padding: PADDING, overflowY: "auto", flex: 1, minHeight: 0 }}
+			>
 				{/* The switch doesn't say when it was pressed: a press too soon is stopped before it. */}
 				<div
 					onClickCapture={(event) => {
