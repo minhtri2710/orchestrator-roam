@@ -54,9 +54,12 @@ export function PlanScreen({ held }: Props) {
 	// Only an approval is of a plan: nothing else waits when the agent writes a new one.
 	const unread = useTooSoon(String(plan.rev));
 	const [open, setOpen] = useState(false);
-	// The press that opened the page or the fold may be a double one: its second changes neither plan mode, the goal nor
-	// the fold. A fold that closes can bring what is above it under the pointer.
-	const opening = useTooSoon(String(open));
+	/** How many notes' forms closed: that moves what is below, and above it at the page's end, under the pointer. */
+	const [closed, setClosed] = useState(0);
+	const closing = useTooSoon(String(closed));
+	// The press that opened the page or the fold, or closed a note's form, may be a double one: its second changes
+	// neither plan mode, the goal nor the fold. A fold that closes can bring what is above it under the pointer.
+	const opening = useTooSoon(`${open} ${closed}`);
 	const press = (step: Parameters<typeof action.run>[0]) => (event: MouseEvent<HTMLElement>) => {
 		if (tooSoon(event)) return;
 		pressed.current = event.currentTarget;
@@ -142,11 +145,15 @@ export function PlanScreen({ held }: Props) {
 						<ol style={{ margin: 0, paddingInlineStart: "1.5em" }}>
 							{plan.steps.map((step, at) => (
 								<StepItem
+									closing={closing}
 									draft={drafts[keyOf(step)]}
 									hidden={!open && folded.includes(step)}
 									key={keyOf(step)}
 									number={at + 1}
-									onDraft={(draft) => setDrafts((now) => ({ ...now, [keyOf(step)]: draft }))}
+									onDraft={(draft) => {
+										setDrafts((now) => ({ ...now, [keyOf(step)]: draft }));
+										if (draft === undefined) setClosed((now) => now + 1);
+									}}
 									onHidden={() => fold.current?.focus({ preventScroll: true })}
 									steer={steer}
 									step={step}
@@ -193,6 +200,7 @@ function StepItem({
 	step,
 	number,
 	steer,
+	closing,
 	draft,
 	hidden,
 	onDraft,
@@ -201,6 +209,8 @@ function StepItem({
 	readonly step: Step;
 	readonly number: number;
 	readonly steer: Steer | undefined;
+	/** Whether a press comes too soon after a note's form closed, of this step or another. */
+	readonly closing: (event: { readonly timeStamp: number }) => boolean;
 	readonly draft: string | undefined;
 	readonly hidden: boolean;
 	readonly onDraft: (draft: string | undefined) => void;
@@ -253,7 +263,7 @@ function StepItem({
 						<Button
 							hierarchy="tertiary"
 							onClick={(event) => {
-								if (!tooSoon(event)) onDraft(step.note ?? "");
+								if (!tooSoon(event) && !closing(event)) onDraft(step.note ?? "");
 							}}
 							ref={back}
 						>
@@ -270,10 +280,20 @@ function StepItem({
 								value={draft}
 							/>
 							<Stack direction="row" gap="xSmall">
-								<Button onClick={() => save(draft)} pending={action.pending}>
+								<Button
+									onClick={(event) => {
+										if (!closing(event)) void save(draft);
+									}}
+									pending={action.pending}
+								>
 									{t("save")}
 								</Button>
-								<Button hierarchy="tertiary" onClick={close}>
+								<Button
+									hierarchy="tertiary"
+									onClick={(event) => {
+										if (!closing(event)) close();
+									}}
+								>
 									{t("cancel")}
 								</Button>
 							</Stack>

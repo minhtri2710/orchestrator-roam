@@ -398,6 +398,58 @@ it("does not open a note's form again by a second Enter on Cancel", async () => 
 	assert.equal(document.activeElement?.textContent, "Add note");
 });
 
+for (const phone of [false, true])
+	it(`does nothing more by a second press on Cancel, whatever came there, ${phone ? "on a phone" : "on a desktop"}`, async () => {
+		const { page: on, session, thing } = await opened("editor");
+		if (phone) await on.setViewport({ width: 390, height: 844, phone });
+		await agent(session, thing, { task: "Start in a second" });
+		await on.screen.findByRole("button", { name: "Stop" });
+		await on.loaded();
+		const before = calls(on);
+		const box = (name: string) => on.screen.queryByRole<HTMLTextAreaElement>("textbox", { name });
+		const press = async (one: HTMLElement) => {
+			await on.user.mouse.move(one);
+			await on.user.mouse.down();
+			await on.user.mouse.up();
+		};
+		const add = (at: number) => on.screen.getAllByRole("button", { name: "Add note" })[at]!;
+		for (const gap of [60, 250, 500])
+			for (const next of [
+				() => add(1),
+				() => on.screen.getByRole("button", { name: "Stop" }),
+				() => on.screen.getByRole("switch", { name: /Plan mode/ }),
+			]) {
+				await settled();
+				await press(add(0));
+				await press(on.screen.getByRole("button", { name: "Cancel" }));
+				await waitFor(() => assert.equal(box("Note on measure"), null));
+				await after(gap);
+				await press(next());
+				await settled();
+				assert.equal(on.screen.queryAllByRole("textbox").length, 0, `${gap}`);
+				assert.deepEqual(calls(on), before, `${gap}`);
+			}
+		await press(add(1));
+		assert.ok(box("Note on cut"), "a press later opens it");
+	});
+
+it("keeps another note being written by a second press on Cancel", async () => {
+	const { page: on } = await opened("editor");
+	await on.loaded();
+	await on.user.click(on.screen.getAllByRole("button", { name: "Add note" })[0]!);
+	await on.user.click(on.screen.getByRole("button", { name: "Add note" }));
+	const box = on.screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Note on cut" });
+	await on.user.type(box, "Not the cache");
+	await on.user.click(on.screen.getAllByRole("button", { name: "Cancel" })[0]!);
+	await waitFor(() => assert.equal(on.screen.queryByRole("textbox", { name: "Note on measure" }), null));
+	for (const name of ["Cancel", "Save"]) await on.user.click(on.screen.getByRole("button", { name }));
+	await settled();
+	assert.equal(box.isConnected && box.value, "Not the cache");
+	assert.deepEqual(calls(on), []);
+	await on.user.click(on.screen.getByRole("button", { name: "Cancel" }));
+	await waitFor(() => assert.equal(box.isConnected, false));
+});
+
 it("puts the keyboard on the plan's state once its button is gone", async () => {
 	const { page: on } = await opened("editor");
 	await on.screen.findByText("Waiting for approval · 0 of 2 done");

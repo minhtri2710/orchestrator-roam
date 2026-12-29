@@ -12,6 +12,9 @@
   page opens, **Stop** and **Plan mode** take no press.
 - A double press on the fold only opens or closes it: for 0.8 seconds after that the fold, **Stop** and **Plan mode** take
   no press. Its second press had undone the first, or switched plan mode when that came under the pointer.
+- A double press on a note's **Cancel** or **Save** no longer opens the next step's note, nor closes another one being
+  written: for 0.8 seconds after a note's form closes, the notes' buttons, the fold, **Stop** and **Plan mode** take no
+  press.
 - On a touch screen the plan's buttons are at least 44 pixels high.
 - New: a level (easy, medium, hard) can run plans instead of a model. Its model comes from the Utils plugin's levels when
   a plan is written; without one the session's agent runs the plan.
