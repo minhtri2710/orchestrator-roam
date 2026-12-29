@@ -57,9 +57,10 @@ export function PlanScreen({ held }: Props) {
 	/** How many notes' forms closed: that moves what is below, and above it at the page's end, under the pointer. */
 	const [closed, setClosed] = useState(0);
 	const closing = useTooSoon(String(closed));
-	// The press that opened the page or the fold, or closed a note's form, may be a double one: its second changes
-	// neither plan mode, the goal nor the fold. A fold that closes can bring what is above it under the pointer.
-	const opening = useTooSoon(`${open} ${closed}`);
+	// The press that opened the page or the fold, closed a note's form or stopped the goal may be a double one: its
+	// second changes neither plan mode, the goal nor the fold. What closes or goes can bring what is above it under the
+	// pointer.
+	const opening = useTooSoon(`${open} ${closed} ${plan.until === null}`);
 	const press = (step: Parameters<typeof action.run>[0]) => (event: MouseEvent<HTMLElement>) => {
 		if (tooSoon(event)) return;
 		pressed.current = event.currentTarget;

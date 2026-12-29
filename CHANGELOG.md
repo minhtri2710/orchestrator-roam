@@ -15,6 +15,8 @@
 - A double press on a note's **Cancel** or **Save** no longer opens the next step's note, nor closes another one being
   written: for 0.8 seconds after a note's form closes, the notes' buttons, the fold, **Stop** and **Plan mode** take no
   press.
+- A double press on goal mode's **Stop** no longer switches plan mode where that comes under the pointer: for 0.8 seconds
+  after goal mode starts or ends, the fold, **Stop** and **Plan mode** take no press.
 - The **Plan mode** row is as wide as the page, also above a short plan.
 - On a touch screen the plan's buttons are at least 44 pixels high.
 - New: a level (easy, medium, hard) can run plans instead of a model. Its model comes from the Utils plugin's levels when

@@ -446,6 +446,48 @@ for (const phone of [false, true])
 		assert.ok(box("Note on cut"), "a press later opens it");
 	});
 
+for (const phone of [false, true])
+	it(`does not switch Plan mode by a second press on Stop, ${phone ? "on a phone" : "on a desktop"}`, async () => {
+		const { page: on, session, thing } = await opened("editor");
+		if (phone) await on.setViewport({ width: 390, height: 844, phone });
+		const row = on.screen.getByRole("switch", { name: /Plan mode/ }).closest("ul")!;
+		const scroller = document.querySelector("ol")!.parentElement!;
+		const page = scroller.parentElement!.parentElement!;
+		const middle = (one: Element) => {
+			const { left, top, width, height } = one.getBoundingClientRect();
+			return { x: left + width / 2, y: top + height / 2 };
+		};
+		const press = async () => {
+			await on.user.mouse.down();
+			await on.user.mouse.up();
+		};
+		for (const gap of [60, 250, 500]) {
+			await agent(session, thing, { task: "Start in a second" });
+			const stop = await on.screen.findByRole("button", { name: "Stop" });
+			await on.loaded();
+			// Scrolled to its end, the page gets shorter without the goal: Plan mode comes down to where Stop was.
+			page.style.height = "200px";
+			const over = middle(stop).y - middle(row).y;
+			page.style.height = `${200 + scroller.scrollHeight - scroller.clientHeight - over}px`;
+			scroller.scrollTop = scroller.scrollHeight;
+			await settled();
+			const before = calls(on);
+			const at = middle(stop);
+			await on.user.mouse.move(at);
+			await press();
+			await waitFor(() => assert.equal(stop.isConnected, false));
+			await after(gap);
+			assert.equal(row.contains(document.elementFromPoint(at.x, at.y)), true, "Plan mode is there");
+			await press();
+			await settled();
+			assert.deepEqual(calls(on), [...before, ["stopGoal", {}]], `${gap}`);
+		}
+		const before = calls(on);
+		await press();
+		await waitFor(() => assert.deepEqual(calls(on), [...before, ["setMode", { on: false }]]));
+		await on.loaded();
+	});
+
 it("keeps another note being written by a second press on Cancel", async () => {
 	const { page: on } = await opened("editor");
 	await on.loaded();
