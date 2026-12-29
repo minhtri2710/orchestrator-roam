@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The plan, the settings and the commands also speak Vietnamese. What the agent writes stays in the agent's language.
 - The done steps are under one fold with a triangle, as "16 done", so the running step is near the top. One with a note
   that is not sent yet stays outside it, and the fold then says "15 more done".
 - The keyboard goes on where it was: to the plan's state after **Approve and run** or **Send notes**, into a note's form

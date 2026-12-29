@@ -23,8 +23,11 @@ const STEPS = [
 ];
 
 /** The page of a plan that waits for approval. */
-async function opened(as: "editor" | "viewer", steps: StepInput[] = STEPS) {
-	const page = await componentPage({ as, builtIns: BUILT_INS });
+async function opened(as: "editor" | "viewer", steps: StepInput[] = STEPS, language = "en") {
+	const page = await componentPage({
+		...(language === "en" ? {} : { expectErrors: "texts of Pi without this language" }),
+		...{ as, builtIns: BUILT_INS, language },
+	});
 	const session = await talkedIn(page.team);
 	const by = { kind: "plugin", plugin: ids.plugin("beowulf.orchestrator") } as const;
 	const made = { kind: PlanKind.name, workspace: session, name: "Plan", input: {}, by };
@@ -42,7 +45,7 @@ async function opened(as: "editor" | "viewer", steps: StepInput[] = STEPS) {
 			<Shown />
 		</div>,
 	);
-	await page.screen.findByText(/^Waiting for approval/);
+	await page.screen.findByText(/^(Waiting for approval|Đang chờ duyệt)/);
 	await settled();
 	return { page, session, thing };
 }
@@ -632,4 +635,21 @@ it("offers the commands that match", async () => {
 		items.map(({ key }) => key),
 		["goal", "grill-me"],
 	);
+});
+
+it("speaks Vietnamese, and fits 380 pixels", async () => {
+	const { page: on } = await opened("editor", STEPS, "vi");
+	await on.setViewport({ width: 380, height: 844, phone: true });
+	await on.screen.findByText("Đang chờ duyệt · xong 0/2");
+	on.screen.getByText("Kiểm tra: npm run bench");
+	on.screen.getByRole("button", { name: "Duyệt và chạy" });
+	const wide = [...document.querySelectorAll("#root *")].filter(
+		(one) => one.checkVisibility() && one.getBoundingClientRect().right > 380.5,
+	);
+	assert.deepEqual(
+		wide.map((one) => one.textContent),
+		[],
+	);
+	await on.user.click(on.screen.getAllByRole("button", { name: "Thêm ghi chú" })[0]!);
+	on.screen.getByRole("textbox", { name: "Ghi chú cho measure" });
 });
