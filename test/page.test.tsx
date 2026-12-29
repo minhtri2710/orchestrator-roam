@@ -419,6 +419,8 @@ for (const phone of [false, true])
 		const before = calls(on);
 		const box = (name: string) => on.screen.queryByRole<HTMLTextAreaElement>("textbox", { name });
 		const press = async (one: HTMLElement) => {
+			// On a phone a button's middle may lie below what scrolls: the mouse would press what is there instead.
+			one.scrollIntoView({ block: "nearest" });
 			await on.user.mouse.move(one);
 			await on.user.mouse.down();
 			await on.user.mouse.up();
